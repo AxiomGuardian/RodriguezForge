@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>RF Command | Rodriguez Forge Team</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#0A0A0A" />
+    <link rel="icon" href="assets/logo/favicon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="assets/logo/emblem.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="RF Command" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="css/team.css" />
+  </head>
+  <body>
+    <!-- ================= Login ================= -->
+    <main class="login" id="login" hidden>
+      <div class="login__grid" aria-hidden="true"></div>
+      <div class="login__card">
+        <a class="login__brand" href="index.html">
+          <img src="assets/logo/emblem.png" alt="" width="44" height="44" />
+          <span>Rodriguez <b>Forge</b></span>
+        </a>
+        <span class="eyebrow">Team login</span>
+
+        <form id="login-email" novalidate>
+          <h1>Sign in</h1>
+          <p class="muted">We'll email you a login code.</p>
+          <label class="field-label" for="email">Work email</label>
+          <input class="input" id="email" type="email" autocomplete="email" inputmode="email" placeholder="you@rodriguezforge.com" required />
+          <button class="btn btn-primary btn-full" type="submit" id="send-code">Send code</button>
+        </form>
+
+        <form id="login-code" novalidate hidden>
+          <h1>Check your email</h1>
+          <p class="muted">Enter the code we sent to <b id="code-email"></b>.</p>
+          <label class="field-label" for="code">Login code</label>
+          <input class="input input-code" id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="••••••••" required />
+          <button class="btn btn-primary btn-full" type="submit" id="verify-code">Sign in</button>
+          <div class="login__row">
+            <button type="button" class="link" id="code-back">Use a different email</button>
+            <button type="button" class="link" id="code-resend">Send a new code</button>
+          </div>
+        </form>
+
+        <p class="login__msg" id="login-msg" role="status" hidden></p>
+      </div>
+      <p class="login__foot">You'll stay signed in on this device.</p>
+    </main>
+
+    <!-- ================= App ================= -->
+    <div class="app" id="app" hidden>
+      <header class="topbar">
+        <a class="topbar__brand" href="team.html">
+          <img src="assets/logo/emblem.png" alt="" width="32" height="32" />
+          <span>RF <b>Command</b></span>
+        </a>
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+          <input id="search" type="search" placeholder="Search name, phone, town" aria-label="Search requests" />
+        </div>
+        <div class="me">
+          <button class="me__btn" id="me-btn" type="button" aria-haspopup="true" aria-expanded="false"><span id="me-initials">··</span></button>
+          <div class="me__menu" id="me-menu" hidden>
+            <div class="me__who"><b id="me-name"></b><span id="me-role"></span></div>
+            <a href="estimate.html" target="_blank" rel="noopener">Open estimate page</a>
+            <button type="button" id="sign-out">Sign out</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="shell">
+        <nav class="pipeline" id="pipeline" aria-label="Pipeline"></nav>
+
+        <section class="list" id="list-pane" aria-label="Requests">
+          <div class="list__head">
+            <h2 id="list-title">All requests</h2>
+            <span class="live" id="live" title="Live updates"><i></i>Live</span>
+          </div>
+          <div class="list__items" id="list"></div>
+        </section>
+
+        <section class="detail" id="detail" aria-label="Request detail">
+          <div class="empty" id="detail-empty">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+            <p>Pick a request to see the details.</p>
+          </div>
+          <div class="detail__body" id="detail-body" hidden></div>
+        </section>
+      </div>
+    </div>
+
+    <div class="lightbox" id="lightbox" hidden>
+      <button class="lightbox__close" type="button" aria-label="Close">×</button>
+      <img alt="" />
+    </div>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+    <script src="js/rf-log.js"></script>
+    <script src="js/team.js"></script>
+  </body>
+</html>
