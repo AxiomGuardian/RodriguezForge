@@ -14,7 +14,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="css/team.css?v=20261129b" />
+    <link rel="stylesheet" href="css/team.css?v=20261129c" />
   </head>
   <body>
     <!-- ================= Login ================= -->
@@ -92,11 +92,15 @@
         <a class="topbar__link" href="index.html" title="Back to the website">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Website</span></a>
         <div class="me">
-          <button class="me__btn" id="me-btn" type="button" aria-haspopup="true" aria-expanded="false"><span id="me-initials">··</span></button>
+          <button class="me__btn" id="me-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Account"><span id="me-initials">··</span></button>
           <div class="me__menu" id="me-menu" hidden>
-            <div class="me__who"><b id="me-name"></b><span id="me-role"></span></div>
+            <div class="me__who">
+              <span class="avatar avatar--md" id="me-avatar-menu"></span>
+              <div><b id="me-name"></b><span id="me-role"></span></div>
+            </div>
+            <button type="button" id="profile-btn">My profile</button>
+            <button type="button" id="team-btn" hidden>Team</button>
             <a href="estimate.html" target="_blank" rel="noopener">Open estimate page</a>
-            <button type="button" id="set-pass-btn">Set or change password</button>
             <button type="button" id="shortcuts-btn">Keyboard shortcuts</button>
             <button type="button" id="sign-out" class="me__out">Sign out</button>
           </div>
@@ -129,6 +133,83 @@
         </section>
       </div>
     </div>
+
+
+    <!-- ================= Account: profile + team ================= -->
+    <div class="acct-scrim" id="acct-scrim" hidden></div>
+    <aside class="acct" id="acct" aria-label="Account" hidden>
+      <div class="acct__head">
+        <div class="acct__tabs" role="tablist">
+          <button type="button" class="acct__tab is-on" data-tab="profile" role="tab">My profile</button>
+          <button type="button" class="acct__tab" data-tab="team" role="tab" id="team-tab" hidden>Team</button>
+        </div>
+        <button type="button" class="acct__close" id="acct-close" aria-label="Close">×</button>
+      </div>
+
+      <section class="acct__pane" id="pane-profile">
+        <div class="prof-card">
+          <div class="prof-card__glow" aria-hidden="true"></div>
+          <div class="prof-photo">
+            <span class="avatar avatar--xl" id="prof-avatar"></span>
+            <label class="prof-photo__btn" for="prof-file" title="Change photo">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            </label>
+            <input type="file" id="prof-file" accept="image/*" hidden />
+          </div>
+          <div class="prof-card__id">
+            <h2 id="prof-display-name"></h2>
+            <p id="prof-display-title" class="muted"></p>
+            <div class="prof-badges"><span class="role-pill" id="prof-role"></span><span class="prof-since" id="prof-since"></span></div>
+          </div>
+        </div>
+        <button type="button" class="link prof-remove" id="prof-remove-photo" hidden>Remove photo</button>
+
+        <form class="acct__form" id="prof-form" novalidate>
+          <div class="acct__grid">
+            <div><label class="field-label" for="prof-name">Full name</label><input class="input" id="prof-name" autocomplete="name" required /></div>
+            <div><label class="field-label" for="prof-title">Title</label><input class="input" id="prof-title" placeholder="Owner, Project Lead, Crew Lead" /></div>
+            <div><label class="field-label" for="prof-phone">Phone</label><input class="input" id="prof-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(520) 555-1234" /></div>
+            <div><label class="field-label" for="prof-email">Work email</label><input class="input is-locked" id="prof-email" readonly /><span class="hint">Your login. Ask an owner to change it.</span></div>
+          </div>
+          <div class="acct__actions"><button class="btn btn-primary" type="submit" id="prof-save">Save profile</button></div>
+        </form>
+
+        <div class="acct__section">
+          <h3>Security</h3>
+          <div class="sec-row">
+            <div><b>Password</b><span id="sec-pass-state" class="muted"></span></div>
+            <button type="button" class="btn btn-ghost btn-sm" id="sec-pass-btn">Change</button>
+          </div>
+          <div class="sec-row">
+            <div><b>This device</b><span class="muted">Stays signed in until you sign out</span></div>
+            <button type="button" class="btn btn-ghost btn-sm sec-out" id="sec-signout">Sign out</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="acct__pane" id="pane-team" hidden>
+        <div class="acct__section">
+          <h3>Add someone</h3>
+          <p class="muted acct__note">They'll sign in with "Email me a code," then set a password. Only @rodriguezforge.com emails.</p>
+          <form class="acct__grid" id="invite-form" novalidate>
+            <div><label class="field-label" for="inv-name">Full name</label><input class="input" id="inv-name" required /></div>
+            <div><label class="field-label" for="inv-email">Work email</label><input class="input" id="inv-email" type="email" placeholder="name@rodriguezforge.com" required /></div>
+            <div><label class="field-label" for="inv-title">Title</label><input class="input" id="inv-title" placeholder="Crew Lead" /></div>
+            <div><label class="field-label" for="inv-role">Access</label>
+              <select class="input" id="inv-role">
+                <option value="crew">Crew: work requests</option>
+                <option value="admin">Admin: also manage the team</option>
+                <option value="owner">Owner: full control</option>
+              </select></div>
+            <div class="acct__actions acct__grid-full"><button class="btn btn-primary" type="submit" id="inv-save">Add to team</button></div>
+          </form>
+        </div>
+        <div class="acct__section">
+          <h3>Team <span class="muted" id="roster-count"></span></h3>
+          <div class="roster" id="roster"></div>
+        </div>
+      </section>
+    </aside>
 
     <div class="lightbox" id="lightbox" hidden>
       <button class="lightbox__close" type="button" aria-label="Close">×</button>
@@ -171,7 +252,7 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-    <script src="js/rf-log.js?v=20261129b"></script>
-    <script src="js/team.js?v=20261129b"></script>
+    <script src="js/rf-log.js?v=20261129c"></script>
+    <script src="js/team.js?v=20261129c"></script>
   </body>
 </html>

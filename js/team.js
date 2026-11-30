@@ -134,7 +134,7 @@
     $("pass-sheet").hidden = false;
     setTimeout(() => $("new-password").focus(), 50);
   }
-  $("set-pass-btn").addEventListener("click", () => { $("me-menu").hidden = true; openPassSheet(false); });
+
   $("pass-later").addEventListener("click", () => { $("pass-sheet").hidden = true; log("info", "team.password.later", "Skipped"); });
   $("pass-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -187,15 +187,15 @@
   async function boot() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) return showLogin();
-    const { data: me, error } = await sb.from("team_members").select("id, full_name, role, email, has_password").eq("id", session.user.id).maybeSingle();
+    const { data: me, error } = await sb.from("team_members").select("id, full_name, role, email, has_password, title, phone, avatar_path, created_at").eq("id", session.user.id).maybeSingle();
     if (error || !me) {
       await sb.auth.signOut(); showLogin(); say("This account isn't on the team. Ask an owner to add you.", true);
       log("warn", "team.login.denied", "Signed in but not on team"); return;
     }
     app.me = me;
     $("login").hidden = true; $("app").hidden = false;
-    $("me-initials").textContent = me.full_name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
-    $("me-name").textContent = me.full_name; $("me-role").textContent = me.role;
+    paintMe();
+    sb.rpc("touch_last_seen");
     setView(app.view, true);
     await loadRows();
     subscribe();
@@ -220,6 +220,179 @@
   $("shortcuts-btn").addEventListener("click", () => { $("me-menu").hidden = true; $("keys").hidden = false; });
   $("keys-close").addEventListener("click", () => { $("keys").hidden = true; });
   $("keys").addEventListener("click", (e) => { if (e.target.id === "keys") $("keys").hidden = true; });
+
+
+  // ============================================================
+  // Account: profile + team
+  // ============================================================
+  const ROLE = { owner: "Owner", admin: "Admin", crew: "Crew" };
+  const isAdmin = () => app.me && ["owner", "admin"].includes(app.me.role);
+  const initials = (n) => String(n || "?").split(" ").filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  const avatarCache = {};
+  async function avatarUrl(path) {
+    if (!path) return null;
+    if (avatarCache[path]) return avatarCache[path];
+    const { data } = await sb.storage.from("avatars").createSignedUrl(path, 86400);
+    return (avatarCache[path] = data ? data.signedUrl : null);
+  }
+  async function paintAvatar(el, person) {
+    if (!el) return;
+    const url = await avatarUrl(person.avatar_path);
+    el.innerHTML = url ? `<img src="${esc(url)}" alt="" />` : `<span>${esc(initials(person.full_name))}</span>`;
+    el.classList.toggle("has-photo", Boolean(url));
+  }
+  async function paintMe() {
+    const me = app.me;
+    $("me-name").textContent = me.full_name;
+    $("me-role").textContent = [me.title, ROLE[me.role]].filter(Boolean).join(" · ");
+    const url = await avatarUrl(me.avatar_path);
+    $("me-btn").innerHTML = url ? `<img src="${esc(url)}" alt="" />` : `<span id="me-initials">${esc(initials(me.full_name))}</span>`;
+    $("me-btn").classList.toggle("has-photo", Boolean(url));
+    paintAvatar($("me-avatar-menu"), me);
+    $("team-btn").hidden = !isAdmin(); $("team-tab").hidden = !isAdmin();
+  }
+
+  function openAcct(tab) {
+    $("me-menu").hidden = true;
+    fillProfile();
+    switchTab(tab || "profile");
+    $("acct-scrim").hidden = false; $("acct").hidden = false;
+    requestAnimationFrame(() => $("acct").classList.add("is-open"));
+    log("info", "team.account.open", tab || "profile");
+  }
+  function closeAcct() {
+    $("acct").classList.remove("is-open"); $("acct-scrim").hidden = true;
+    setTimeout(() => { $("acct").hidden = true; }, 320);
+  }
+  function switchTab(tab) {
+    document.querySelectorAll(".acct__tab").forEach((t) => t.classList.toggle("is-on", t.dataset.tab === tab));
+    $("pane-profile").hidden = tab !== "profile"; $("pane-team").hidden = tab !== "team";
+    if (tab === "team") loadRoster();
+  }
+  $("profile-btn").addEventListener("click", () => openAcct("profile"));
+  $("team-btn").addEventListener("click", () => openAcct("team"));
+  $("acct-close").addEventListener("click", closeAcct);
+  $("acct-scrim").addEventListener("click", closeAcct);
+  document.querySelectorAll(".acct__tab").forEach((t) => t.addEventListener("click", () => switchTab(t.dataset.tab)));
+
+  // ---------- Profile ----------
+  function fillProfile() {
+    const me = app.me;
+    $("prof-display-name").textContent = me.full_name;
+    $("prof-display-title").textContent = me.title || "Add your title";
+    $("prof-role").textContent = ROLE[me.role] || me.role; $("prof-role").dataset.role = me.role;
+    $("prof-since").textContent = me.created_at ? "Team since " + new Date(me.created_at).toLocaleDateString("en-US", { month: "short", year: "numeric" }) : "";
+    $("prof-name").value = me.full_name || ""; $("prof-title").value = me.title || "";
+    $("prof-phone").value = me.phone || ""; $("prof-email").value = me.email || "";
+    $("sec-pass-state").textContent = me.has_password ? "Set. Your device can fill it in." : "Not set yet. You sign in with email codes.";
+    $("sec-pass-btn").textContent = me.has_password ? "Change" : "Set password";
+    $("prof-remove-photo").hidden = !me.avatar_path;
+    paintAvatar($("prof-avatar"), me);
+  }
+  $("prof-phone").addEventListener("input", (e) => {
+    const d = e.target.value.replace(/\D/g, "").replace(/^1(?=\d{10})/, "").slice(0, 10);
+    e.target.value = d.length > 6 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d.length > 3 ? `(${d.slice(0, 3)}) ${d.slice(3)}` : d;
+  });
+  async function saveProfile(avatarPath) {
+    const me = app.me;
+    const name = $("prof-name").value.trim();
+    if (!name) { toast("Add your name.", "error"); return false; }
+    const path = avatarPath === undefined ? me.avatar_path : avatarPath;
+    const { error } = await sb.rpc("update_my_profile", { p_full_name: name, p_title: $("prof-title").value.trim(), p_phone: $("prof-phone").value.trim(), p_avatar_path: path || null });
+    if (error) { toast("Couldn't save: " + error.message, "error"); log("error", "team.profile.fail", error.message); return false; }
+    Object.assign(me, { full_name: name, title: $("prof-title").value.trim() || null, phone: $("prof-phone").value.trim() || null, avatar_path: path || null });
+    paintMe(); fillProfile();
+    return true;
+  }
+  $("prof-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = $("prof-save"); btn.disabled = true; btn.textContent = "Saving…";
+    const ok = await saveProfile();
+    btn.disabled = false; btn.textContent = "Save profile";
+    if (ok) { toast("Profile saved", "ok"); log("ok", "team.profile.save", "Profile saved"); }
+  });
+
+  // Photo: square crop to 512px on the device, then upload to your own private folder
+  $("prof-file").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    const holder = $("prof-avatar"); holder.classList.add("is-busy");
+    try {
+      const blob = await squareCrop(f, 512);
+      const path = `${app.me.id}/${Date.now()}.jpg`;
+      const up = await sb.storage.from("avatars").upload(path, blob, { contentType: "image/jpeg" });
+      if (up.error) throw up.error;
+      const old = app.me.avatar_path;
+      if (await saveProfile(path)) {
+        if (old) sb.storage.from("avatars").remove([old]);
+        toast("Photo updated", "ok"); log("ok", "team.profile.photo", "Photo updated");
+      }
+    } catch (err) { toast("Couldn't upload photo: " + (err.message || err), "error"); log("error", "team.profile.photo.fail", String(err.message || err)); }
+    holder.classList.remove("is-busy");
+  });
+  $("prof-remove-photo").addEventListener("click", async () => {
+    const old = app.me.avatar_path;
+    if (await saveProfile(null)) { if (old) sb.storage.from("avatars").remove([old]); toast("Photo removed"); }
+  });
+  function squareCrop(file, size) {
+    return new Promise((resolve, reject) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const s = Math.min(img.width, img.height), c = document.createElement("canvas");
+        c.width = c.height = size;
+        c.getContext("2d").drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+        c.toBlob((b) => { URL.revokeObjectURL(url); b ? resolve(b) : reject(new Error("Couldn't read that image")); }, "image/jpeg", 0.88);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that image")); };
+      img.src = url;
+    });
+  }
+  $("sec-pass-btn").addEventListener("click", () => openPassSheet(!app.me.has_password));
+  $("sec-signout").addEventListener("click", () => $("sign-out").click());
+
+  // ---------- Team (owners and admins) ----------
+  async function loadRoster() {
+    $("roster").innerHTML = '<span class="skel"></span>';
+    const { data, error } = await sb.from("team_roster").select("*").order("active", { ascending: false }).order("full_name");
+    if (error) { $("roster").innerHTML = `<p class="muted">Couldn't load the team.</p>`; return; }
+    $("roster-count").textContent = `· ${data.filter((p) => p.active).length} active`;
+    $("roster").innerHTML = data.map((p, i) => {
+      const me = p.email === app.me.email;
+      const status = !p.active ? ["Removed", "off"] : !p.has_signed_in ? ["Invited, hasn't signed in", "wait"] : ["Active" + (p.last_seen_at ? " · seen " + ago(p.last_seen_at) : ""), "on"];
+      return `<div class="person${p.active ? "" : " is-off"}" style="--i:${i}">
+        <span class="avatar avatar--md" data-av="${esc(p.avatar_path || "")}" data-name="${esc(p.full_name)}"></span>
+        <div class="person__id"><b>${esc(p.full_name)}${me ? ' <em>you</em>' : ""}</b><span>${esc([p.title, p.email].filter(Boolean).join(" · "))}</span>
+          <span class="person__status s-${status[1]}"><i></i>${esc(status[0])}</span></div>
+        <span class="role-pill" data-role="${esc(p.role)}">${esc(ROLE[p.role] || p.role)}</span>
+        ${me ? "" : `<button type="button" class="btn btn-ghost btn-sm person__act" data-email="${esc(p.email)}" data-active="${p.active}">${p.active ? "Remove" : "Restore"}</button>`}
+      </div>`;
+    }).join("");
+    $("roster").querySelectorAll("[data-av]").forEach((el) => paintAvatar(el, { avatar_path: el.dataset.av || null, full_name: el.dataset.name }));
+  }
+  $("roster").addEventListener("click", async (e) => {
+    const b = e.target.closest(".person__act"); if (!b) return;
+    const active = b.dataset.active === "true";
+    if (active && b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Tap again to remove"; b.classList.add("is-danger"); setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ""; b.textContent = "Remove"; b.classList.remove("is-danger"); } }, 4000); return; }
+    const { error } = await sb.rpc("set_member_active", { p_email: b.dataset.email, p_active: !active });
+    if (error) return toast(error.message, "error");
+    toast(active ? "Removed. They can't sign in anymore." : "Restored", "ok");
+    log("ok", "team.member." + (active ? "remove" : "restore"), b.dataset.email);
+    loadRoster();
+  });
+  $("invite-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = $("inv-name").value.trim(), email = $("inv-email").value.trim().toLowerCase(), role = $("inv-role").value;
+    if (!name) return toast("Add their name.", "error");
+    if (!/^[^@\s]+@rodriguezforge\.com$/.test(email)) return toast("Use their @rodriguezforge.com email.", "error");
+    if (role === "owner" && app.me.role !== "owner") return toast("Only an owner can add an owner.", "error");
+    const btn = $("inv-save"); btn.disabled = true;
+    const { error } = await sb.from("team_invites").insert({ email, full_name: name, title: $("inv-title").value.trim() || null, role });
+    btn.disabled = false;
+    if (error) return toast(/duplicate|unique/i.test(error.message) ? "That email is already on the team." : "Couldn't add: " + error.message, "error");
+    toast(`${name.split(" ")[0]} added. They can sign in with an email code now.`, "ok");
+    log("ok", "team.member.add", email, { role });
+    e.target.reset(); loadRoster();
+  });
 
   // ============================================================
   // Data
@@ -692,6 +865,7 @@
       if (!$("lightbox").hidden) { $("lightbox").hidden = true; return; }
       if (!$("keys").hidden) { $("keys").hidden = true; return; }
       if (!$("pass-sheet").hidden) { $("pass-sheet").hidden = true; return; }
+      if (!$("acct").hidden) { closeAcct(); return; }
       if (!$("status-pop").hidden) { $("status-pop").hidden = true; return; }
       if (typing) { document.activeElement.blur(); return; }
       if (app.openId) closeDetail();
