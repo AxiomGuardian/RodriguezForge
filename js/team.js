@@ -1,14 +1,16 @@
 /* ============================================================
-   RF Command: team login + inbox
-   Login: email -> code (sent by the team-auth function) -> signed in,
-   and Supabase keeps the session on this device.
-   Inbox: pipeline, request list, detail, status, notes, history, photos.
+   RF Command: team login + CRM
+   Login: email -> emailed code (team-auth function) -> signed in on this device.
+   CRM: stats, list or board, drag to change status, swipe on phone,
+   quick actions, detail drawer, notes, history, photos, shortcuts.
    ============================================================ */
 (function () {
   const { sb, log, SUPABASE_URL, SUPABASE_KEY } = window.RF || {};
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const money = (n) => (n == null ? "" : "$" + Math.round(Number(n)).toLocaleString("en-US"));
+  const kmoney = (n) => (n >= 1e6 ? "$" + (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : n >= 1e3 ? "$" + Math.round(n / 1e3) + "K" : "$" + Math.round(n));
+  const store = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} } };
 
   const STATUS = [
     ["new", "New"], ["contacted", "Contacted"], ["walkthrough", "Walkthrough"],
@@ -16,22 +18,26 @@
   ];
   const STATUS_LABEL = Object.fromEntries(STATUS);
   const STATUS_COLOR = { new: "var(--orange)", contacted: "var(--blue-hover)", walkthrough: "#8fa6ff", estimate_sent: "var(--warm-muted)", won: "var(--green)", lost: "var(--muted)", archived: "var(--steel-3)" };
+  const NEXT = { new: "contacted", contacted: "walkthrough", walkthrough: "estimate_sent", estimate_sent: "won" };
+  const OPEN = ["new", "contacted", "walkthrough", "estimate_sent"];
+  const BOARD_COLS = ["new", "contacted", "walkthrough", "estimate_sent", "won", "lost"];
   const TIMELINE = { asap: "As soon as possible", "1-3": "1 to 3 months", "3-6": "3 to 6 months", "6plus": "6+ months", exploring: "Still deciding" };
   const PAY = { cash: "Cash or check", financing: "Payment plan or financing", assistance: "Assistance program", insurance: "Insurance claim", unsure: "Not sure yet" };
   const CONTACT = { call: "Prefers a call", text: "Prefers a text", email: "Prefers email" };
 
-  const app = { me: null, rows: [], filter: "open", search: "", openId: null, channel: null };
+  const app = { me: null, rows: [], filter: "open", search: "", openId: null, channel: null, view: store.get("rf-view") === "board" ? "board" : "list", cursor: -1, firstPaint: true };
+  const isPhone = () => window.matchMedia("(max-width: 760px)").matches;
 
-  // ---------- Toasts ----------
-  function toast(msg, kind) {
+  // ---------- Toasts (with optional Undo) ----------
+  function toast(msg, kind, undo) {
     const t = document.createElement("div");
     t.className = "toast" + (kind ? " is-" + kind : "");
-    t.textContent = msg;
+    t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button" class="toast__undo">Undo</button>' : ""}`;
+    if (undo) t.querySelector("button").onclick = () => { undo(); t.remove(); };
     $("toasts").appendChild(t);
-    setTimeout(() => t.remove(), 4200);
+    setTimeout(() => { t.classList.add("is-out"); setTimeout(() => t.remove(), 300); }, undo ? 6000 : 3800);
   }
 
-  // ---------- Time ----------
   function ago(iso) {
     const s = (Date.now() - new Date(iso).getTime()) / 1000;
     if (s < 60) return "just now";
@@ -41,6 +47,7 @@
     return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   }
   const stamp = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const telOf = (r) => (r.phone ? r.phone.replace(/[^\d+]/g, "") : "");
 
   // ============================================================
   // Login
@@ -51,8 +58,7 @@
 
   async function sendCode(email) {
     const res = await fetch(`${SUPABASE_URL}/functions/v1/team-auth`, {
-      method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
-      body: JSON.stringify({ email }),
+      method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ email }),
     });
     return res.json().catch(() => ({ ok: false, message: "Couldn't reach the server." }));
   }
@@ -71,13 +77,11 @@
     say("If that email is on the team, the code is on its way. Check spam if you don't see it.");
     setTimeout(() => $("code").focus(), 50);
   });
-
   $("code").addEventListener("input", () => {
     const v = $("code").value.replace(/\D/g, "").slice(0, 8);
     $("code").value = v;
     if (v.length === 8) $("login-code").requestSubmit();
   });
-
   $("login-code").addEventListener("submit", async (e) => {
     e.preventDefault();
     const email = $("code-email").textContent, token = $("code").value.trim();
@@ -86,9 +90,7 @@
     const { error } = await sb.auth.verifyOtp({ email, token, type: "email" });
     btn.disabled = false; btn.textContent = "Sign in";
     if (error) { log("warn", "team.login.fail", error.message); $("code").value = ""; return say("That code didn't work. It may have expired. Send a new one.", true); }
-    say("");
-    log("ok", "team.login.done", "Signed in");
-    boot();
+    say(""); log("ok", "team.login.done", "Signed in"); boot();
   });
   $("code-back").addEventListener("click", () => { say(""); $("login-code").hidden = true; $("login-email").hidden = false; $("email").focus(); });
   $("code-resend").addEventListener("click", async () => {
@@ -104,34 +106,36 @@
     if (!session) return showLogin();
     const { data: me, error } = await sb.from("team_members").select("id, full_name, role, email").eq("id", session.user.id).maybeSingle();
     if (error || !me) {
-      await sb.auth.signOut();
-      showLogin(); say("This account isn't on the team. Ask an owner to add you.", true);
-      log("warn", "team.login.denied", "Signed in but not on team");
-      return;
+      await sb.auth.signOut(); showLogin(); say("This account isn't on the team. Ask an owner to add you.", true);
+      log("warn", "team.login.denied", "Signed in but not on team"); return;
     }
     app.me = me;
     $("login").hidden = true; $("app").hidden = false;
     $("me-initials").textContent = me.full_name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
     $("me-name").textContent = me.full_name; $("me-role").textContent = me.role;
+    setView(app.view, true);
     await loadRows();
     subscribe();
+    if (isPhone() && !store.get("rf-swipe-tip")) { $("swipe-tip").hidden = false; store.set("rf-swipe-tip", "1"); }
     const hash = location.hash.slice(1);
     if (hash && app.rows.some((r) => r.id === hash)) openRequest(hash);
-    log("ok", "team.inbox.open", "Inbox loaded", { requests: app.rows.length });
+    log("ok", "team.inbox.open", "Inbox loaded", { requests: app.rows.length, view: app.view });
   }
 
   // ---------- Account menu ----------
-  $("me-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    const m = $("me-menu"); m.hidden = !m.hidden; $("me-btn").setAttribute("aria-expanded", String(!m.hidden));
+  $("me-btn").addEventListener("click", (e) => { e.stopPropagation(); const m = $("me-menu"); m.hidden = !m.hidden; $("me-btn").setAttribute("aria-expanded", String(!m.hidden)); });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#me-menu")) { $("me-menu").hidden = true; $("me-btn").setAttribute("aria-expanded", "false"); }
+    if (!e.target.closest("#status-pop") && !e.target.closest("[data-qa=move]")) $("status-pop").hidden = true;
   });
-  document.addEventListener("click", () => { $("me-menu").hidden = true; $("me-btn").setAttribute("aria-expanded", "false"); });
   $("sign-out").addEventListener("click", async () => {
     log("info", "team.signout", "Signed out");
     if (app.channel) sb.removeChannel(app.channel);
-    await sb.auth.signOut();
-    location.hash = ""; location.reload();
+    await sb.auth.signOut(); location.hash = ""; location.reload();
   });
+  $("shortcuts-btn").addEventListener("click", () => { $("me-menu").hidden = true; $("keys").hidden = false; });
+  $("keys-close").addEventListener("click", () => { $("keys").hidden = true; });
+  $("keys").addEventListener("click", (e) => { if (e.target.id === "keys") $("keys").hidden = true; });
 
   // ============================================================
   // Data
@@ -140,9 +144,8 @@
     const { data, error } = await sb.from("inbox_requests").select("*").order("created_at", { ascending: false }).limit(500);
     if (error) { toast("Couldn't load requests: " + error.message, "error"); log("error", "team.inbox.load", error.message); return; }
     app.rows = data || [];
-    renderPipeline(); renderList();
+    renderAll();
   }
-
   function subscribe() {
     app.channel = sb.channel("inbox")
       .on("postgres_changes", { event: "*", schema: "public", table: "requests" }, async (p) => {
@@ -150,16 +153,54 @@
         if (p.eventType === "INSERT") {
           const r = app.rows.find((x) => x.id === p.new.id);
           toast(`New request${r ? " from " + r.full_name : ""}`, "ok");
+          flash(p.new.id);
         }
-        if (app.openId && p.new && p.new.id === app.openId && p.eventType === "UPDATE") renderDetailHeader();
+        if (app.openId && p.new && p.new.id === app.openId) renderDetailHeader();
       })
       .subscribe((status) => $("live").classList.toggle("is-on", status === "SUBSCRIBED"));
   }
+  function flash(id) { requestAnimationFrame(() => document.querySelectorAll(`[data-id="${id}"]`).forEach((el) => { el.classList.add("is-flash"); setTimeout(() => el.classList.remove("is-flash"), 1600); })); }
+
+  function renderAll() { renderStats(); renderPipeline(); renderList(); renderBoard(); app.firstPaint = false; }
+
+  // ============================================================
+  // Stats strip
+  // ============================================================
+  function renderStats() {
+    const now = Date.now(), week = now - 7 * 864e5;
+    const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+    const mid = (r) => (Number(r.ballpark_low || 0) + Number(r.ballpark_high || 0)) / 2;
+    const open = app.rows.filter((r) => OPEN.includes(r.status));
+    const newWeek = app.rows.filter((r) => new Date(r.created_at).getTime() > week).length;
+    const unread = app.rows.filter((r) => !r.viewed_at && r.status !== "archived").length;
+    const wonMonth = app.rows.filter((r) => r.status === "won" && new Date(r.updated_at || r.created_at) >= monthStart);
+    const pipeline = open.reduce((a, r) => a + mid(r), 0);
+    const tiles = [
+      ["New this week", newWeek, unread ? `${unread} unread` : "All caught up", unread ? "var(--orange)" : "var(--muted)", "new"],
+      ["Open leads", open.length, "Not won or lost yet", "var(--blue-hover)", "open"],
+      ["Pipeline value", pipeline ? kmoney(pipeline) : "$0", "Middle of open ballparks", "var(--warm)", "open"],
+      ["Won this month", wonMonth.length, wonMonth.length ? kmoney(wonMonth.reduce((a, r) => a + mid(r), 0)) + " in work" : "Let's go get one", "var(--green)", "won"],
+    ];
+    $("stats").innerHTML = tiles.map(([k, v, s, c, f]) => `<button type="button" class="stat" data-f="${f}" style="--c:${c}"><span class="stat__k">${k}</span><b class="stat__v">${esc(v)}</b><span class="stat__s">${esc(s)}</span></button>`).join("");
+  }
+  $("stats").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; app.filter = b.dataset.f; if (app.view === "board") setView("list"); renderPipeline(); renderList(); });
+
+  // ============================================================
+  // View switch
+  // ============================================================
+  function setView(v, quiet) {
+    app.view = v; store.set("rf-view", v);
+    document.querySelectorAll(".views__btn").forEach((b) => { const on = b.dataset.view === v; b.classList.toggle("is-on", on); b.setAttribute("aria-selected", String(on)); });
+    $("app").classList.toggle("is-board", v === "board");
+    $("board").hidden = v !== "board";
+    if (v === "board") renderBoard();
+    if (!quiet) log("info", "team.view", v);
+  }
+  document.querySelectorAll(".views__btn").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
 
   // ============================================================
   // Pipeline + list
   // ============================================================
-  const OPEN = ["new", "contacted", "walkthrough", "estimate_sent"];
   function filtered() {
     const q = app.search.toLowerCase();
     return app.rows.filter((r) => {
@@ -169,21 +210,48 @@
       return [r.full_name, r.phone, r.email, r.town_name, r.address, r.job_name].some((v) => String(v || "").toLowerCase().includes(q));
     });
   }
+  function searchHit(r) {
+    const q = app.search.toLowerCase();
+    return !q || [r.full_name, r.phone, r.email, r.town_name, r.address, r.job_name].some((v) => String(v || "").toLowerCase().includes(q));
+  }
 
   function renderPipeline() {
     const count = (s) => app.rows.filter((r) => r.status === s).length;
     const items = [["open", "Open", app.rows.filter((r) => OPEN.includes(r.status)).length, "var(--white)"],
       ...STATUS.map(([k, l]) => [k, l, count(k), STATUS_COLOR[k]]), ["all", "All", app.rows.length, "var(--muted)"]];
-    $("pipeline").innerHTML = items.map(([k, l, n, c]) =>
-      `<button type="button" class="pipe${app.filter === k ? " is-on" : ""}" data-f="${k}" style="--c:${c}"><i></i>${l}<b>${n}</b></button>`).join("");
+    $("pipeline").innerHTML = items.map(([k, l, n, c]) => `<button type="button" class="pipe${app.filter === k ? " is-on" : ""}" data-f="${k}" style="--c:${c}"><i></i>${l}<b>${n}</b></button>`).join("");
     const cur = items.find((i) => i[0] === app.filter);
     $("list-title").textContent = cur ? (cur[0] === "open" ? "Open requests" : cur[1]) : "Requests";
   }
-  $("pipeline").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-f]"); if (!b) return;
-    app.filter = b.dataset.f; renderPipeline(); renderList();
-  });
-  $("search").addEventListener("input", () => { app.search = $("search").value.trim(); renderList(); });
+  $("pipeline").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; app.filter = b.dataset.f; app.cursor = -1; renderPipeline(); renderList(); });
+  $("search").addEventListener("input", () => { app.search = $("search").value.trim(); app.cursor = -1; renderList(); renderBoard(); });
+
+  function sizeOf(r) { return r.tier_name || (r.size_value ? Number(r.size_value).toLocaleString() + " sq ft" : ""); }
+
+  function quickActions(r) {
+    const tel = telOf(r);
+    const next = NEXT[r.status];
+    return `<div class="qa">
+      ${tel ? `<a class="qa__btn" href="tel:${esc(tel)}" data-qa="call" title="Call">${icon("phone")}</a><a class="qa__btn" href="sms:${esc(tel)}" data-qa="text" title="Text">${icon("msg")}</a>` : ""}
+      ${next ? `<button type="button" class="qa__btn qa__next" data-qa="next" title="Move to ${esc(STATUS_LABEL[next])}">${icon("arrow")}<span>${esc(STATUS_LABEL[next])}</span></button>` : ""}
+      <button type="button" class="qa__btn" data-qa="move" title="Change status">${icon("dots")}</button>
+    </div>`;
+  }
+
+  function cardHTML(r, i, compact) {
+    const meta = [r.town_name || r.county, sizeOf(r), r.ballpark_low ? `${money(r.ballpark_low)} to ${money(r.ballpark_high)}` : ""].filter(Boolean).join(" · ");
+    return `<div class="card${r.viewed_at ? "" : " is-unread"}${r.id === app.openId ? " is-on" : ""}${app.firstPaint ? " is-enter" : ""}" data-id="${r.id}" tabindex="0" role="button" style="--i:${Math.min(i, 12)}">
+      <div class="card__swipe card__swipe--next">${icon("arrow")}<span>${esc(STATUS_LABEL[NEXT[r.status]] || "")}</span></div>
+      <div class="card__swipe card__swipe--arch">${icon("archive")}<span>Archive</span></div>
+      <div class="card__face">
+        <div class="card__top">${r.viewed_at ? "" : '<span class="card__dot" title="New"></span>'}<span class="card__job">${esc(r.job_name || "Request")}</span>${compact ? "" : `<span class="pill s-${r.status}">${esc(STATUS_LABEL[r.status] || r.status)}</span>`}<span class="card__when">${ago(r.created_at)}</span></div>
+        <div class="card__name">${esc(r.full_name)}</div>
+        <div class="card__meta">${esc(meta)}</div>
+        ${r.message && !compact ? `<div class="card__msg">${esc(r.message)}</div>` : ""}
+        ${quickActions(r)}
+      </div>
+    </div>`;
+  }
 
   function renderList() {
     const rows = filtered();
@@ -191,21 +259,154 @@
       $("list").innerHTML = `<div class="list__empty">${app.rows.length ? "Nothing here." : "No requests yet. When someone sends one from the estimate page, it shows up here."}</div>`;
       return;
     }
-    $("list").innerHTML = rows.map((r) => {
-      const size = r.tier_name || (r.size_value ? Number(r.size_value).toLocaleString() + " sq ft" : "");
-      const meta = [r.town_name || r.county, size, r.ballpark_low ? `${money(r.ballpark_low)} to ${money(r.ballpark_high)}` : ""].filter(Boolean).join(" · ");
-      return `<button type="button" class="card${r.viewed_at ? "" : " is-unread"}${r.id === app.openId ? " is-on" : ""}" data-id="${r.id}">
-        <div class="card__top">${r.viewed_at ? "" : '<span class="card__dot" title="New"></span>'}<span class="card__job">${esc(r.job_name || "Request")}</span><span class="pill s-${r.status}">${esc(STATUS_LABEL[r.status] || r.status)}</span><span class="card__when">${ago(r.created_at)}</span></div>
-        <div class="card__name">${esc(r.full_name)}</div>
-        <div class="card__meta">${esc(meta)}</div>
-        ${r.message ? `<div class="card__msg">${esc(r.message)}</div>` : ""}
-      </button>`;
-    }).join("");
+    $("list").innerHTML = rows.map((r, i) => cardHTML(r, i)).join("");
+    if (app.cursor >= 0) markCursor();
   }
-  $("list").addEventListener("click", (e) => { const c = e.target.closest("[data-id]"); if (c) openRequest(c.dataset.id); });
 
   // ============================================================
-  // Detail
+  // Board (drag a card to another column)
+  // ============================================================
+  function renderBoard() {
+    if (app.view !== "board") return;
+    $("board").innerHTML = BOARD_COLS.map((s) => {
+      const rows = app.rows.filter((r) => r.status === s && searchHit(r));
+      const val = rows.reduce((a, r) => a + (Number(r.ballpark_low || 0) + Number(r.ballpark_high || 0)) / 2, 0);
+      return `<div class="col" data-col="${s}" style="--c:${STATUS_COLOR[s]}">
+        <div class="col__head"><i></i><span>${esc(STATUS_LABEL[s])}</span><b>${rows.length}</b>${val ? `<em>${kmoney(val)}</em>` : ""}</div>
+        <div class="col__body">${rows.map((r, i) => cardHTML(r, i, true)).join("") || '<p class="col__empty">Drop here</p>'}</div>
+      </div>`;
+    }).join("");
+  }
+
+  // ---------- Pointer handling: tap to open, drag on board, swipe on phone list ----------
+  let drag = null;
+  function onPointerDown(e) {
+    const card = e.target.closest(".card");
+    if (!card || e.button > 0 || e.target.closest(".qa")) return;
+    drag = { card, id: card.dataset.id, x0: e.clientX, y0: e.clientY, mode: null, pointer: e.pointerType, timer: null, moved: false };
+    if (app.view === "board" && e.pointerType !== "mouse") {
+      drag.timer = setTimeout(() => { if (drag && !drag.moved) startBoardDrag(e); }, 280); // long press on touch
+    }
+  }
+  function onPointerMove(e) {
+    if (!drag) return;
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+    if (!drag.mode) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      drag.moved = true; clearTimeout(drag.timer);
+      if (app.view === "board" && drag.pointer === "mouse") startBoardDrag(e);
+      else if (app.view === "list" && drag.pointer !== "mouse" && Math.abs(dx) > Math.abs(dy) * 1.3) { drag.mode = "swipe"; drag.card.classList.add("is-swiping"); }
+      else { drag = null; return; }
+    }
+    if (drag.mode === "swipe") {
+      e.preventDefault();
+      const r = app.rows.find((x) => x.id === drag.id);
+      const lim = NEXT[r && r.status] ? 140 : 0;
+      const x = Math.max(-140, Math.min(lim, dx));
+      drag.dx = x;
+      drag.card.querySelector(".card__face").style.transform = `translateX(${x}px)`;
+      drag.card.classList.toggle("is-swipe-next", x > 80);
+      drag.card.classList.toggle("is-swipe-arch", x < -80);
+    } else if (drag.mode === "board") {
+      e.preventDefault();
+      drag.ghost.style.transform = `translate(${e.clientX - drag.offX}px, ${e.clientY - drag.offY}px) rotate(2deg)`;
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const col = under && under.closest(".col");
+      document.querySelectorAll(".col").forEach((c) => c.classList.toggle("is-over", c === col));
+      drag.overCol = col ? col.dataset.col : null;
+      // auto scroll the board sideways near the edges
+      const b = $("board"), rb = b.getBoundingClientRect();
+      if (e.clientX > rb.right - 40) b.scrollLeft += 14; else if (e.clientX < rb.left + 40) b.scrollLeft -= 14;
+    }
+  }
+  function startBoardDrag(e) {
+    if (!drag) return;
+    drag.mode = "board";
+    const rect = drag.card.getBoundingClientRect();
+    drag.offX = (e.clientX || drag.x0) - rect.left; drag.offY = (e.clientY || drag.y0) - rect.top;
+    const g = drag.card.cloneNode(true);
+    g.classList.add("ghost"); g.style.width = rect.width + "px";
+    g.style.transform = `translate(${rect.left}px, ${rect.top}px)`;
+    document.body.appendChild(g); drag.ghost = g;
+    drag.card.classList.add("is-dragging");
+    document.body.classList.add("is-dragging");
+    if (navigator.vibrate) navigator.vibrate(12);
+  }
+  function onPointerUp(e) {
+    if (!drag) return;
+    clearTimeout(drag.timer);
+    const d = drag; drag = null;
+    if (d.mode === "swipe") {
+      const face = d.card.querySelector(".card__face");
+      face.style.transition = "transform .25s var(--ease)"; face.style.transform = "";
+      setTimeout(() => { face.style.transition = ""; d.card.classList.remove("is-swiping", "is-swipe-next", "is-swipe-arch"); }, 260);
+      const r = app.rows.find((x) => x.id === d.id);
+      if (d.dx > 80 && r && NEXT[r.status]) setStatus(d.id, NEXT[r.status], { undo: true, via: "swipe" });
+      else if (d.dx < -80) setStatus(d.id, "archived", { undo: true, via: "swipe" });
+      return;
+    }
+    if (d.mode === "board") {
+      d.ghost.remove(); d.card.classList.remove("is-dragging"); document.body.classList.remove("is-dragging");
+      document.querySelectorAll(".col").forEach((c) => c.classList.remove("is-over"));
+      const r = app.rows.find((x) => x.id === d.id);
+      if (d.overCol && r && r.status !== d.overCol) setStatus(d.id, d.overCol, { undo: true, via: "drag" });
+      return;
+    }
+    if (!d.moved && e.type === "pointerup") openRequest(d.id);
+  }
+  ["list", "board"].forEach((id) => $(id).addEventListener("pointerdown", onPointerDown));
+  window.addEventListener("pointermove", onPointerMove, { passive: false });
+  window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", (e) => { if (drag && drag.mode === "board") onPointerUp(e); else { if (drag) clearTimeout(drag.timer); drag = null; } });
+  document.addEventListener("contextmenu", (e) => { if (e.target.closest(".board .card")) e.preventDefault(); });
+
+  // ---------- Quick actions ----------
+  function onQuick(e) {
+    const btn = e.target.closest("[data-qa]"); if (!btn) return;
+    const card = btn.closest("[data-id]"); const id = card && card.dataset.id; if (!id) return;
+    const r = app.rows.find((x) => x.id === id);
+    const kind = btn.dataset.qa;
+    if (kind === "call" || kind === "text") { log("info", "team.contact." + kind, "Quick action", null, id); return; }
+    e.preventDefault(); e.stopPropagation();
+    if (kind === "next" && r && NEXT[r.status]) setStatus(id, NEXT[r.status], { undo: true, via: "quick" });
+    if (kind === "move") openStatusPop(btn, id);
+  }
+  ["list", "board"].forEach((id) => $(id).addEventListener("click", onQuick));
+  ["list", "board"].forEach((id) => $(id).addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.classList.contains("card")) openRequest(e.target.dataset.id); }));
+
+  function openStatusPop(anchor, id) {
+    const r = app.rows.find((x) => x.id === id); if (!r) return;
+    const pop = $("status-pop");
+    pop.innerHTML = STATUS.map(([k, l]) => `<button type="button" role="menuitem" data-s="${k}" style="--c:${STATUS_COLOR[k]}" class="${r.status === k ? "is-on" : ""}"><i></i>${l}</button>`).join("");
+    pop.hidden = false;
+    const a = anchor.getBoundingClientRect(), pw = 200, ph = pop.offsetHeight;
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, a.right - pw)) + "px";
+    pop.style.top = (a.bottom + ph + 8 > window.innerHeight ? a.top - ph - 6 : a.bottom + 6) + "px";
+    pop.onclick = (e) => { const b = e.target.closest("[data-s]"); if (!b) return; pop.hidden = true; setStatus(id, b.dataset.s, { undo: true, via: "menu" }); };
+  }
+
+  // ============================================================
+  // Status changes (shared by detail, swipe, drag, menu, keys)
+  // ============================================================
+  async function setStatus(id, s, opts = {}) {
+    const r = app.rows.find((x) => x.id === id); if (!r || r.status === s) return;
+    const prev = r.status;
+    r.status = s; r.updated_at = new Date().toISOString();
+    renderAll(); if (app.openId === id) renderDetailHeader();
+    flash(id);
+    const { error } = await sb.from("requests").update({ status: s }).eq("id", id);
+    if (error) {
+      r.status = prev; renderAll(); if (app.openId === id) renderDetailHeader();
+      toast("Couldn't change status: " + error.message, "error"); log("error", "team.status.fail", error.message, { to: s }, id);
+      return;
+    }
+    log("ok", "team.status.change", `${prev} to ${s}`, { from: prev, to: s, via: opts.via || "detail" }, id);
+    toast(`${r.full_name.split(" ")[0]}: ${STATUS_LABEL[s]}`, "ok", opts.undo ? () => setStatus(id, prev, { via: "undo" }) : null);
+    if (app.openId === id) loadTimeline(r);
+  }
+
+  // ============================================================
+  // Detail (side panel on desktop, drawer on board, full screen on phone)
   // ============================================================
   const row = () => app.rows.find((r) => r.id === app.openId);
 
@@ -213,19 +414,23 @@
     app.openId = id;
     history.replaceState(null, "", "#" + id);
     $("app").classList.add("is-detail");
-    renderList();
+    $("scrim").hidden = !(app.view === "board" || isPhone());
+    document.querySelectorAll(".card").forEach((c) => c.classList.toggle("is-on", c.dataset.id === id));
     const r = row(); if (!r) return;
     $("detail-empty").hidden = true;
     const body = $("detail-body"); body.hidden = false;
+    body.classList.remove("is-in"); void body.offsetWidth; body.classList.add("is-in");
     $("detail").scrollTop = 0;
 
-    const size = r.tier_name || (r.size_value ? Number(r.size_value).toLocaleString() + " sq ft" : "Not given");
     const where = [r.town_name, r.county ? r.county + " County" : null, r.in_city_limits === true ? "inside city limits" : r.in_city_limits === false ? "outside city limits" : null].filter(Boolean).join(" · ");
     const mapUrl = r.address ? "https://maps.apple.com/?q=" + encodeURIComponent(r.address) : "";
-    const tel = r.phone ? r.phone.replace(/[^\d+]/g, "") : "";
+    const tel = telOf(r);
 
     body.innerHTML = `
-      <button type="button" class="back" id="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>All requests</button>
+      <div class="d-bar">
+        <button type="button" class="back" id="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
+        <button type="button" class="d-close" id="d-close" aria-label="Close">×</button>
+      </div>
       <div class="d-head" id="d-head"></div>
 
       <div class="panel client">
@@ -240,15 +445,16 @@
         <div class="client__actions">
           ${tel ? `<a class="btn btn-primary btn-sm" href="tel:${esc(tel)}" data-act="call">${icon("phone")}Call</a><a class="btn btn-ghost btn-sm" href="sms:${esc(tel)}" data-act="text">${icon("msg")}Text</a>` : ""}
           ${r.email ? `<a class="btn btn-ghost btn-sm" href="mailto:${esc(r.email)}?subject=${encodeURIComponent("Your " + (r.job_name || "project") + " estimate request")}" data-act="email">${icon("mail")}Email</a>` : ""}
+          ${r.address ? `<a class="btn btn-ghost btn-sm" href="${mapUrl}" target="_blank" rel="noopener" data-act="map">${icon("pin")}Map</a>` : ""}
         </div>
       </div>
 
       <div class="panel">
         <span class="label">Project</span>
         <dl class="facts">
-          <div><dt>Ballpark shown</dt><dd class="range">${r.ballpark_low ? `${money(r.ballpark_low)} to ${money(r.ballpark_high)}` : "Not calculated"}</dd></div>
+          <div class="facts__wide"><dt>Ballpark shown</dt><dd class="range">${r.ballpark_low ? `${money(r.ballpark_low)} to ${money(r.ballpark_high)}` : "Not calculated"}</dd></div>
           <div><dt>Project</dt><dd>${esc(r.job_name || "Not given")}</dd></div>
-          <div><dt>Size</dt><dd>${esc(size)}</dd></div>
+          <div><dt>Size</dt><dd>${esc(sizeOf(r) || "Not given")}</dd></div>
           <div><dt>Finish</dt><dd>${esc(r.finish_name || "Not given")}</dd></div>
           <div><dt>Where</dt><dd>${esc(where || "Not given")}${r.distance_miles != null ? `<br><span class="muted">${r.distance_miles} mi from Eloy</span>` : ""}</dd></div>
           <div><dt>Address</dt><dd>${r.address ? `<a href="${mapUrl}" target="_blank" rel="noopener">${esc(r.address)}</a>` : "Not given"}</dd></div>
@@ -258,29 +464,31 @@
       </div>
 
       ${r.message ? `<div class="panel"><span class="label">Their message</span><p class="message">${esc(r.message)}</p></div>` : ""}
-      <div class="panel" id="photos-panel" ${r.photo_count ? "" : "hidden"}><span class="label">Photos</span><div class="photos" id="photos"></div></div>
+      <div class="panel" id="photos-panel" ${r.photo_count ? "" : "hidden"}><span class="label">Photos</span><div class="photos" id="photos">${Array.from({ length: r.photo_count || 0 }, () => '<span class="ph-skel"></span>').join("")}</div></div>
 
       <div class="panel">
         <span class="label">Team notes</span>
-        <div class="notes" id="notes"></div>
+        <div class="notes" id="notes"><span class="skel"></span></div>
         <form class="note-form" id="note-form">
           <textarea class="input" id="note-text" placeholder="Called, left voicemail. Walkthrough Tuesday 9am." aria-label="Add a note"></textarea>
           <button class="btn btn-primary btn-sm" type="submit">Add note</button>
         </form>
       </div>
 
-      <div class="panel"><span class="label">History</span><div class="timeline" id="timeline"></div></div>
+      <div class="panel"><span class="label">History</span><div class="timeline" id="timeline"><span class="skel"></span></div></div>
       <button type="button" class="link" id="mark-unread" style="justify-self:start">Mark as unread</button>`;
 
     renderDetailHeader();
     $("back").addEventListener("click", closeDetail);
+    $("d-close").addEventListener("click", closeDetail);
     body.querySelectorAll("[data-act]").forEach((a) => a.addEventListener("click", () => log("info", "team.contact." + a.dataset.act, "Contact tapped", null, r.id)));
     $("note-form").addEventListener("submit", addNote);
+    $("note-text").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("note-form").requestSubmit(); });
     $("mark-unread").addEventListener("click", markUnread);
 
     if (!r.viewed_at) {
       const now = new Date().toISOString();
-      r.viewed_at = now; renderList();
+      r.viewed_at = now; renderStats(); document.querySelectorAll(`[data-id="${r.id}"]`).forEach((c) => { c.classList.remove("is-unread"); const d = c.querySelector(".card__dot"); if (d) d.remove(); });
       const { error } = await sb.from("requests").update({ viewed_at: now }).eq("id", r.id);
       if (error) log("error", "team.request.view", error.message, null, r.id);
     }
@@ -290,41 +498,30 @@
 
   function renderDetailHeader() {
     const r = row(); if (!r || !$("d-head")) return;
+    const next = NEXT[r.status];
     $("d-head").innerHTML = `
-      <span class="eyebrow">Request #${esc(r.id.slice(0, 6).toUpperCase())}</span>
+      <span class="eyebrow">Request #${esc(r.id.slice(0, 6).toUpperCase())} · ${ago(r.created_at)}</span>
       <h1>${esc(r.job_name || "Request")}${r.town_name ? " in " + esc(r.town_name) : ""}</h1>
-      <div class="d-sub"><span>Received ${esc(stamp(r.created_at))}</span><span>${ago(r.created_at)}</span></div>
+      <div class="d-sub"><span>Received ${esc(stamp(r.created_at))}</span></div>
+      ${next ? `<button type="button" class="btn btn-primary next-step" id="next-step" style="--c:${STATUS_COLOR[next]}">${icon("arrow")}Move to ${esc(STATUS_LABEL[next])}</button>` : ""}
       <div class="statusbar" id="statusbar">${STATUS.map(([k, l]) => `<button type="button" data-s="${k}" style="--c:${STATUS_COLOR[k]}" class="${r.status === k ? "is-on" : ""}">${l}</button>`).join("")}</div>`;
-    $("statusbar").addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (b) setStatus(b.dataset.s); });
+    $("statusbar").addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (b) setStatus(r.id, b.dataset.s, { via: "detail" }); });
+    if (next) $("next-step").addEventListener("click", () => setStatus(r.id, next, { undo: true, via: "next" }));
   }
 
   function closeDetail() {
     app.openId = null; history.replaceState(null, "", location.pathname);
-    $("app").classList.remove("is-detail");
+    $("app").classList.remove("is-detail"); $("scrim").hidden = true;
     $("detail-body").hidden = true; $("detail-empty").hidden = false;
-    renderList();
+    document.querySelectorAll(".card.is-on").forEach((c) => c.classList.remove("is-on"));
   }
-
-  async function setStatus(s) {
-    const r = row(); if (!r || r.status === s) return;
-    const prev = r.status;
-    r.status = s; renderDetailHeader(); renderPipeline(); renderList();
-    const { error } = await sb.from("requests").update({ status: s }).eq("id", r.id);
-    if (error) {
-      r.status = prev; renderDetailHeader(); renderPipeline(); renderList();
-      toast("Couldn't change status: " + error.message, "error"); log("error", "team.status.fail", error.message, { to: s }, r.id);
-      return;
-    }
-    toast(`Marked ${STATUS_LABEL[s]}`, "ok");
-    log("ok", "team.status.change", `${prev} to ${s}`, { from: prev, to: s }, r.id);
-    loadTimeline(r);
-  }
+  $("scrim").addEventListener("click", closeDetail);
 
   async function markUnread() {
     const r = row(); if (!r) return;
     const { error } = await sb.from("requests").update({ viewed_at: null }).eq("id", r.id);
     if (error) return toast("Couldn't update: " + error.message, "error");
-    r.viewed_at = null; toast("Marked as unread"); closeDetail();
+    r.viewed_at = null; toast("Marked as unread"); closeDetail(); renderAll();
   }
 
   // ---------- Photos ----------
@@ -340,7 +537,6 @@
   }
   function openLightbox(src) { const lb = $("lightbox"); lb.querySelector("img").src = src; lb.hidden = false; }
   $("lightbox").addEventListener("click", () => { $("lightbox").hidden = true; });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("lightbox").hidden = true; } });
 
   // ---------- Notes ----------
   async function loadNotes(r) {
@@ -359,11 +555,10 @@
     btn.disabled = false;
     if (error) { toast("Couldn't save note: " + error.message, "error"); log("error", "team.note.fail", error.message, null, r.id); return; }
     $("note-text").value = ""; toast("Note saved", "ok"); log("ok", "team.note.add", "Note added", null, r.id);
-    r.note_count = (r.note_count || 0) + 1;
     loadNotes(r);
   }
 
-  // ---------- History: received, emails, status changes ----------
+  // ---------- History ----------
   async function loadTimeline(r) {
     const [ev, msgs] = await Promise.all([
       sb.from("request_events").select("kind, from_value, to_value, created_at, team_members(full_name)").eq("request_id", r.id),
@@ -384,17 +579,58 @@
     $("timeline").innerHTML = items.map((i) => `<div class="tl${i.fail ? " is-fail" : ""}" style="--c:${i.c}"><i></i><div><b>${esc(i.t)}</b><span>${esc(stamp(i.at))}${i.s ? " · " + esc(i.s) : ""}</span></div></div>`).join("");
   }
 
+  // ============================================================
+  // Keyboard shortcuts (desktop)
+  // ============================================================
+  function visibleCards() { return Array.from(document.querySelectorAll(app.view === "board" ? "#board .card" : "#list .card")); }
+  function markCursor() {
+    const cards = visibleCards();
+    cards.forEach((c, i) => c.classList.toggle("is-cursor", i === app.cursor));
+    const c = cards[app.cursor]; if (c) c.scrollIntoView({ block: "nearest" });
+  }
+  document.addEventListener("keydown", (e) => {
+    if ($("app").hidden) return;
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (e.key === "Escape") {
+      if (!$("lightbox").hidden) { $("lightbox").hidden = true; return; }
+      if (!$("keys").hidden) { $("keys").hidden = true; return; }
+      if (!$("status-pop").hidden) { $("status-pop").hidden = true; return; }
+      if (typing) { document.activeElement.blur(); return; }
+      if (app.openId) closeDetail();
+      return;
+    }
+    if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+    const cards = visibleCards();
+    if (e.key === "/") { e.preventDefault(); $("search").focus(); return; }
+    if (e.key === "?") { $("keys").hidden = false; return; }
+    if (e.key.toLowerCase() === "l") return setView("list");
+    if (e.key.toLowerCase() === "b") return setView("board");
+    if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); app.cursor = Math.min(cards.length - 1, app.cursor + 1); markCursor(); if (app.openId && !isPhone()) openRequest(cards[app.cursor].dataset.id); return; }
+    if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); app.cursor = Math.max(0, app.cursor - 1); markCursor(); if (app.openId && !isPhone()) openRequest(cards[app.cursor].dataset.id); return; }
+    if (e.key === "Enter" && cards[app.cursor]) { openRequest(cards[app.cursor].dataset.id); return; }
+    const target = app.openId || (cards[app.cursor] && cards[app.cursor].dataset.id);
+    if (!target) return;
+    if (/^[1-7]$/.test(e.key)) { setStatus(target, STATUS[Number(e.key) - 1][0], { undo: true, via: "key" }); return; }
+    if (e.key.toLowerCase() === "n") { const r = app.rows.find((x) => x.id === target); if (r && NEXT[r.status]) setStatus(target, NEXT[r.status], { undo: true, via: "key" }); }
+  });
+
   // ---------- Icons ----------
   function icon(n) {
     const p = {
       phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>',
       msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
       mail: '<path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M22 6l-10 7L2 6"/>',
+      pin: '<path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+      arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+      dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+      archive: '<path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/>',
     }[n];
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
   }
 
-  // ---------- Start ----------
+  // Refresh "x minutes ago" every minute
+  setInterval(() => { if (!$("app").hidden && !drag) { renderList(); renderBoard(); } }, 60000);
+
   if (!sb) { document.body.innerHTML = "<p style='padding:2rem'>Couldn't load. Check your connection and refresh.</p>"; return; }
   sb.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") showLogin(); });
   boot();

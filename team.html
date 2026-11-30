@@ -63,17 +63,28 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
           <input id="search" type="search" placeholder="Search name, phone, town" aria-label="Search requests" />
         </div>
+        <div class="views" role="tablist" aria-label="View">
+          <button type="button" class="views__btn is-on" data-view="list" role="tab" aria-selected="true" title="List (L)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>List</span></button>
+          <button type="button" class="views__btn" data-view="board" role="tab" aria-selected="false" title="Board (B)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="5" height="18"/><rect x="10" y="3" width="5" height="12"/><rect x="17" y="3" width="4" height="15"/></svg><span>Board</span></button>
+        </div>
+        <a class="topbar__link" href="index.html" title="Back to the website">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Website</span></a>
         <div class="me">
           <button class="me__btn" id="me-btn" type="button" aria-haspopup="true" aria-expanded="false"><span id="me-initials">··</span></button>
           <div class="me__menu" id="me-menu" hidden>
             <div class="me__who"><b id="me-name"></b><span id="me-role"></span></div>
             <a href="estimate.html" target="_blank" rel="noopener">Open estimate page</a>
-            <button type="button" id="sign-out">Sign out</button>
+            <button type="button" id="shortcuts-btn">Keyboard shortcuts</button>
+            <button type="button" id="sign-out" class="me__out">Sign out</button>
           </div>
         </div>
       </header>
 
-      <div class="shell">
+      <section class="stats" id="stats" aria-label="At a glance"></section>
+
+      <div class="shell" id="shell">
         <nav class="pipeline" id="pipeline" aria-label="Pipeline"></nav>
 
         <section class="list" id="list-pane" aria-label="Requests">
@@ -81,9 +92,13 @@
             <h2 id="list-title">All requests</h2>
             <span class="live" id="live" title="Live updates"><i></i>Live</span>
           </div>
+          <p class="swipe-tip" id="swipe-tip" hidden>Tip: swipe right to move a request forward, left to archive.</p>
           <div class="list__items" id="list"></div>
         </section>
 
+        <section class="board" id="board" aria-label="Board" hidden></section>
+
+        <div class="scrim" id="scrim" hidden></div>
         <section class="detail" id="detail" aria-label="Request detail">
           <div class="empty" id="detail-empty">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
@@ -99,6 +114,22 @@
       <img alt="" />
     </div>
     <div class="toasts" id="toasts" aria-live="polite"></div>
+    <div class="menu-pop" id="status-pop" role="menu" hidden></div>
+    <div class="keys" id="keys" hidden>
+      <div class="keys__card">
+        <h2>Keyboard shortcuts</h2>
+        <dl>
+          <div><dt>↑ ↓</dt><dd>Move between requests</dd></div>
+          <div><dt>Enter</dt><dd>Open request</dd></div>
+          <div><dt>1 to 7</dt><dd>Set status (New to Archived)</dd></div>
+          <div><dt>N</dt><dd>Move to next step</dd></div>
+          <div><dt>/</dt><dd>Search</dd></div>
+          <div><dt>L / B</dt><dd>List or Board view</dd></div>
+          <div><dt>Esc</dt><dd>Close</dd></div>
+        </dl>
+        <button type="button" class="btn btn-ghost btn-sm" id="keys-close">Got it</button>
+      </div>
+    </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
     <script src="js/rf-log.js"></script>
