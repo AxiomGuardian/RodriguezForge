@@ -27,6 +27,26 @@
     return j;
   }
 
+  // ---------- Speech key, fetched ahead of time so the mic starts instantly ----------
+  const TK = { tok: null, at: 0, p: null };
+  const fresh = () => TK.tok && Date.now() - TK.at < (TK.tok.mode === "bearer" ? 40000 : 240000);
+  function getToken() {
+    if (fresh()) { const t = TK.tok; TK.tok = null; warmSoon(); return Promise.resolve(t); } // one key per session, fresh one ready for next time
+    if (TK.p) return TK.p;
+    TK.p = callFn("deepgram-token").then((t) => { TK.p = null; return t; }).catch((e) => { TK.p = null; throw e; });
+    return TK.p;
+  }
+  let warmTimer = null;
+  function warm() {
+    if (TK.p || fresh() || document.hidden || !document.querySelector(".dict")) return;
+    TK.p = callFn("deepgram-token").then((t) => { TK.tok = t; TK.at = Date.now(); TK.p = null; }).catch(() => { TK.p = null; });
+  }
+  function warmSoon() { clearTimeout(warmTimer); warmTimer = setTimeout(warm, 1500); }
+  setInterval(warm, 60000); // keep a fresh key ready while a page with dictation is open
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) warmSoon(); });
+  document.addEventListener("focusin", (e) => { if (e.target.matches && e.target.matches("textarea[data-dictate]")) warm(); });
+  document.addEventListener("pointerover", (e) => { if (e.target.closest && e.target.closest(".dict")) warm(); }, { passive: true });
+
   // ---------- Enhance text boxes ----------
   function enhance(ta) {
     if (ta.dataset.dictReady) return;
@@ -36,12 +56,13 @@
     ta.parentNode.insertBefore(wrap, ta);
     wrap.appendChild(ta);
     wrap.insertAdjacentHTML("beforeend", `
-      <div class="dict__wave" aria-hidden="true"><span class="dict__bars">${"<i></i>".repeat(14)}</span><b>Listening</b></div>
+      <div class="dict__wave" aria-hidden="true"><span class="dict__bars">${"<i></i>".repeat(14)}</span><b class="dict__live">Listening</b></div>
       <div class="dict__bar">
         <button type="button" class="dict__btn dict__undo" hidden title="Undo" aria-label="Undo">${UNDO}</button>
         <button type="button" class="dict__btn dict__ai" title="Polish with AI" aria-label="Polish with AI">${SPARK}<span>Polish</span></button>
         <button type="button" class="dict__btn dict__mic" title="Dictate" aria-label="Dictate">${MIC}</button>
       </div>`);
+    warmSoon();
     const st = { undo: [] };
     wrap._st = st;
     wrap.querySelector(".dict__mic").addEventListener("click", () => toggle(wrap));
@@ -93,38 +114,47 @@
   }
   async function start(wrap) {
     const ta = wrap.querySelector("textarea"), mic = wrap.querySelector(".dict__mic");
-    const s = { wrap, base: ta.value, final: "", stopped: false };
+    const s = { wrap, base: ta.value, final: "", stopped: false, queue: [], tStart: performance.now() };
     S.on = s;
+    // iPad/iPhone: the audio engine must be created and started inside the tap itself, before any waiting
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try { s.ctx = new AC(); if (s.ctx.resume) s.ctx.resume(); } catch (_) {}
+    // Show it's on immediately, and fetch the speech key at the same time as the mic
+    wrap.classList.add("is-rec", "is-connecting"); mic.innerHTML = STOP; mic.setAttribute("aria-label", "Stop");
+    const tokP = getToken();
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-    catch (_) { S.on = null; toast("Allow the microphone to dictate. Check the browser's microphone setting.", "error"); return; }
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (_) {
+      S.on = null; wrap.classList.remove("is-rec", "is-connecting"); mic.innerHTML = MIC;
+      try { s.ctx && s.ctx.close(); } catch (_) {}
+      toast("Allow the microphone to dictate. On iPad: Settings, Safari, Microphone, Allow.", "error"); return;
+    }
+    if (s.stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
     s.stream = stream;
     snapshot(wrap);
-    wrap.classList.add("is-rec"); mic.innerHTML = STOP; mic.setAttribute("aria-label", "Stop");
-    // Waveform + raw audio from one mic stream
-    const AC = window.AudioContext || window.webkitAudioContext;
-    s.ctx = new AC();
+    if (!s.ctx) s.ctx = new AC();
+    if (s.ctx.state === "suspended" && s.ctx.resume) { try { await s.ctx.resume(); } catch (_) {} }
     const src = s.ctx.createMediaStreamSource(stream);
     s.analyser = s.ctx.createAnalyser(); s.analyser.fftSize = 128; src.connect(s.analyser);
     const bars = wrap.querySelectorAll(".dict__bars i"), buf = new Uint8Array(s.analyser.frequencyBinCount);
     const draw = () => { s.analyser.getByteFrequencyData(buf); bars.forEach((b, i) => { let a = 0; for (let k = 0; k < 3; k++) a += buf[i * 3 + k + 1] || 0; b.style.height = 3 + Math.min(1, (a / 3 / 255) * 1.6) * 15 + "px"; }); s.raf = requestAnimationFrame(draw); };
     draw();
-    // Capture audio right away so the first words aren't lost while connecting
-    s.queue = [];
+    // Record from this moment. Anything said while connecting is held and sent once connected.
     s.proc = s.ctx.createScriptProcessor(2048, 1, 1);
     s.proc.onaudioprocess = (e) => {
       const f = e.inputBuffer.getChannelData(0), out = new Int16Array(f.length);
       for (let i = 0; i < f.length; i++) { const x = Math.max(-1, Math.min(1, f[i])); out[i] = x < 0 ? x * 0x8000 : x * 0x7fff; }
       if (s.ws && s.ws.readyState === 1) s.ws.send(out.buffer);
-      else if (s.queue && s.queue.length < 400) s.queue.push(out.buffer);
+      else if (s.queue && s.queue.length < 600) s.queue.push(out.buffer);
     };
     src.connect(s.proc); s.proc.connect(s.ctx.destination);
     try {
-      const tok = await callFn("deepgram-token");
+      const tok = await tokP;
       if (s.stopped) return;
       openSocket(s, tok, src);
     } catch (e) {
       if (log) log("warn", "dictate.token", e.message);
+      wrap.classList.remove("is-connecting");
       browserSpeech(s);
     }
   }
@@ -135,7 +165,8 @@
     s.ws = ws; ws.binaryType = "arraybuffer";
     ws.onopen = () => {
       (s.queue || []).forEach((b) => ws.send(b)); s.queue = null; // send what was said while connecting
-      s.live = true;
+      s.live = true; s.wrap.classList.remove("is-connecting");
+      if (log) log("info", "dictate.live", "Dictation connected", { ms: Math.round(performance.now() - (s.tStart || 0)) });
     };
     ws.onmessage = (m) => {
       try {
@@ -147,7 +178,7 @@
       } catch (_) {}
     };
     ws.onerror = () => {};
-    ws.onclose = () => { if (!s.live && !s.stopped) { browserSpeech(s); } };
+    ws.onclose = () => { if (!s.live && !s.stopped) { TK.tok = null; s.wrap.classList.remove("is-connecting"); browserSpeech(s); } };
   }
   // Fallback: the browser's own recognizer, then AI adds punctuation
   function browserSpeech(s) {
@@ -164,7 +195,7 @@
     const s = S.on; if (!s) return;
     S.on = null; s.stopped = true;
     const wrap = s.wrap, mic = wrap.querySelector(".dict__mic");
-    wrap.classList.remove("is-rec"); wrap.classList.add("is-finish"); mic.innerHTML = MIC; mic.setAttribute("aria-label", "Dictate");
+    wrap.classList.remove("is-rec", "is-connecting"); wrap.classList.add("is-finish"); mic.innerHTML = MIC; mic.setAttribute("aria-label", "Dictate");
     const cleanup = () => {
       try { if (s.proc) { s.proc.disconnect(); s.proc.onaudioprocess = null; } } catch (_) {}
       try { if (s.ws && s.ws.readyState < 2) s.ws.close(); } catch (_) {}
