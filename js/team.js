@@ -798,10 +798,12 @@
       <span class="eyebrow">Request #${esc(r.id.slice(0, 6).toUpperCase())} · ${ago(r.created_at)}</span>
       <h1>${esc(r.job_name || "Request")}${r.town_name ? " in " + esc(r.town_name) : ""}</h1>
       <div class="d-sub"><span>Received ${esc(stamp(r.created_at))}</span></div>
-      ${next ? `<button type="button" class="btn btn-primary next-step" id="next-step" style="--c:${STATUS_COLOR[next]}">${icon("arrow")}Move to ${esc(STATUS_LABEL[next])}</button>` : ""}
+      <div class="d-actions">${next ? `<button type="button" class="btn btn-primary next-step" id="next-step" style="--c:${STATUS_COLOR[next]}">${icon("arrow")}Move to ${esc(STATUS_LABEL[next])}</button>` : ""}
+      <button type="button" class="btn btn-ghost d-build" id="d-build">${icon("doc")}Estimate Builder</button></div>
       <div class="statusbar" id="statusbar">${STATUS.map(([k, l]) => `<button type="button" data-s="${k}" style="--c:${STATUS_COLOR[k]}" class="${r.status === k ? "is-on" : ""}">${l}</button>`).join("")}</div>`;
     $("statusbar").addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (b) setStatus(r.id, b.dataset.s, { via: "detail" }); });
     if (next) $("next-step").addEventListener("click", () => setStatus(r.id, next, { undo: true, via: "next" }));
+    $("d-build").addEventListener("click", () => openBuilder(r, null));
   }
 
   function closeDetail() {
@@ -860,7 +862,7 @@
       sb.from("request_messages").select("kind, to_email, status, error, created_at").eq("request_id", r.id),
     ]);
     if (app.openId !== r.id) return;
-    const items = [{ at: r.created_at, c: "var(--orange)", t: "Request received from the website", s: r.photo_count ? `${r.photo_count} photo${r.photo_count > 1 ? "s" : ""} attached` : "" }];
+    const items = [{ at: r.created_at, c: "var(--orange)", t: r.source === "team" ? "Project added by the team" : r.source === "contact" ? "Message from the contact page" : "Request received from the website", s: r.photo_count ? `${r.photo_count} photo${r.photo_count > 1 ? "s" : ""} attached` : "" }];
     (msgs.data || []).forEach((m) => items.push({
       at: m.created_at, c: m.status === "failed" ? "var(--orange)" : "var(--blue)", fail: m.status === "failed",
       t: m.kind === "team_alert" ? "Team alert emailed" : m.kind === "confirmation" ? "Confirmation emailed to client" : m.kind === "estimate" ? "Estimate emailed to client" : m.kind === "invoice" ? "Invoice emailed to client" : "Email sent to client",
@@ -962,6 +964,48 @@
   }
   window.RFTeam = { toast, esc, icon, stamp, log };
 
+  // ---------- New project (added by the team, no website emails) ----------
+  let npLists = false;
+  async function openNewProject() {
+    $("np").reset(); $("np-err").hidden = true;
+    document.querySelectorAll("#np-status button").forEach((b, i) => b.classList.toggle("is-on", i === 0));
+    $("np-scrim").hidden = false; $("np").hidden = false; requestAnimationFrame(() => $("np").classList.add("is-open"));
+    setTimeout(() => $("np-name").focus(), 60);
+    if (!npLists) {
+      const [t, j] = await Promise.all([sb.from("towns").select("id, name").eq("active", true).order("sort_order"), sb.from("job_types").select("slug, name").eq("active", true).order("sort_order")]);
+      (t.data || []).forEach((x) => $("np-town").insertAdjacentHTML("beforeend", `<option value="${x.id}">${esc(x.name)}</option>`));
+      (j.data || []).forEach((x) => $("np-job").insertAdjacentHTML("beforeend", `<option value="${esc(x.slug)}">${esc(x.name)}</option>`));
+      npLists = true;
+    }
+  }
+  function closeNewProject() { $("np").classList.remove("is-open"); $("np").hidden = true; $("np-scrim").hidden = true; }
+  async function saveNewProject(build) {
+    const err = (m) => { $("np-err").textContent = m; $("np-err").hidden = false; };
+    $("np-err").hidden = true;
+    const name = $("np-name").value.trim(), phone = $("np-phone").value.trim(), email = $("np-email").value.trim();
+    if (!name) return err("Add the client's name.");
+    if (phone && phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "").length !== 10) return err("Phone number needs 10 digits.");
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err("That email doesn't look right.");
+    const btns = [$("np-save"), $("np-build")]; btns.forEach((b) => (b.disabled = true));
+    const status = document.querySelector("#np-status .is-on").dataset.s;
+    const { data: id, error } = await sb.rpc("create_project", { p: { full_name: name, phone, email, address: $("np-address").value, town_id: $("np-town").value, job_type: $("np-job").value, status, message: $("np-msg").value } });
+    btns.forEach((b) => (b.disabled = false));
+    if (error) { log("error", "team.project.create", error.message); return err("Couldn't save: " + error.message); }
+    log("ok", "team.project.create", "Project added by team", { status }, id);
+    closeNewProject(); toast("Project saved", "ok");
+    if (!OPEN.includes(status) && app.filter === "open") app.filter = "all";
+    await loadRows();
+    openRequest(id);
+    if (build) { const r = row(); if (r) openBuilder(r, null); }
+  }
+  $("new-project").addEventListener("click", openNewProject);
+  $("np-scrim").addEventListener("click", closeNewProject);
+  document.querySelectorAll("[data-np-close]").forEach((b) => b.addEventListener("click", closeNewProject));
+  $("np-status").addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (b) document.querySelectorAll("#np-status button").forEach((x) => x.classList.toggle("is-on", x === b)); });
+  $("np").addEventListener("submit", (e) => { e.preventDefault(); saveNewProject(false); });
+  $("np-build").addEventListener("click", () => saveNewProject(true));
+  $("np-phone").addEventListener("input", () => { const d = $("np-phone").value.replace(/\D/g, "").slice(0, 10); $("np-phone").value = d.length > 6 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d.length > 3 ? `(${d.slice(0, 3)}) ${d.slice(3)}` : d; });
+
   // ============================================================
   // Keyboard shortcuts (desktop)
   // ============================================================
@@ -977,6 +1021,7 @@
     if (e.key === "Escape") {
       if (!$("lightbox").hidden) { $("lightbox").hidden = true; return; }
       if (!$("keys").hidden) { $("keys").hidden = true; return; }
+      if (!$("np").hidden) { closeNewProject(); return; }
       if (!$("pass-sheet").hidden) { $("pass-sheet").hidden = true; return; }
       if (!$("acct").hidden) { closeAcct(); return; }
       if (!$("status-pop").hidden) { $("status-pop").hidden = true; return; }

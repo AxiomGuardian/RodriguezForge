@@ -14,8 +14,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="css/team.css?v=20261129e" />
-    <link rel="stylesheet" href="css/builder.css?v=20261129e" />
+    <link rel="stylesheet" href="css/team.css?v=20261129f" />
+    <link rel="stylesheet" href="css/builder.css?v=20261129f" />
   </head>
   <body>
     <!-- ================= Login ================= -->
@@ -90,6 +90,8 @@
           <button type="button" class="views__btn" data-view="board" role="tab" aria-selected="false" title="Board (B)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="5" height="18"/><rect x="10" y="3" width="5" height="12"/><rect x="17" y="3" width="4" height="15"/></svg><span>Board</span></button>
         </div>
+        <button type="button" class="topbar__link topbar__new" id="new-project" title="Add a project yourself (phone call, referral, walk-in)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>New project</span></button>
         <a class="topbar__link" href="index.html" title="Back to the website">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Website</span></a>
         <div class="me">
@@ -212,6 +214,28 @@
       </section>
     </aside>
 
+    <div class="bld-sheet-scrim" id="np-scrim" hidden></div>
+    <form class="bld-sheet np" id="np" hidden novalidate>
+      <div class="sheet__head"><h2>New project</h2><button type="button" class="pick__x" data-np-close aria-label="Close">×</button></div>
+      <div class="sheet__body">
+        <p class="muted" style="font-size:.88rem">For a phone call, referral, or walk-in. No emails go out when you save.</p>
+        <span class="field-label">Client name *</span><input class="input" id="np-name" autocomplete="off" maxlength="120" />
+        <div class="sheet__two">
+          <label><span class="field-label">Phone</span><input class="input" id="np-phone" inputmode="tel" placeholder="(520) 555-1234" autocomplete="off" /></label>
+          <label><span class="field-label">Email</span><input class="input" id="np-email" type="email" inputmode="email" autocomplete="off" placeholder="Needed to email estimates" /></label>
+        </div>
+        <span class="field-label">Address</span><input class="input" id="np-address" autocomplete="off" maxlength="300" />
+        <div class="sheet__two">
+          <label><span class="field-label">Town</span><select class="input" id="np-town"><option value="">Choose</option></select></label>
+          <label><span class="field-label">Project type</span><select class="input" id="np-job"><option value="">Choose</option></select></label>
+        </div>
+        <span class="field-label">Where it stands</span>
+        <div class="seg" id="np-status"><button type="button" data-s="new" class="is-on">New lead</button><button type="button" data-s="walkthrough">Walkthrough</button><button type="button" data-s="won">Already won</button></div>
+        <span class="field-label">Notes</span><textarea class="input" id="np-msg" rows="3" placeholder="What they want done, how they found us."></textarea>
+        <p class="login__msg is-error" id="np-err" hidden></p>
+      </div>
+      <div class="sheet__foot"><button type="button" class="link" data-np-close>Cancel</button><button type="submit" class="btn btn-ghost" id="np-save">Save</button><button type="button" class="btn btn-primary" id="np-build">Save and build estimate</button></div>
+    </form>
     <div class="lightbox" id="lightbox" hidden>
       <button class="lightbox__close" type="button" aria-label="Close">×</button>
       <img alt="" />
@@ -253,8 +277,8 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-    <script src="js/rf-log.js?v=20261129e"></script>
-    <script src="js/team.js?v=20261129e"></script>
-    <script src="js/builder.js?v=20261129e"></script>
+    <script src="js/rf-log.js?v=20261129f"></script>
+    <script src="js/team.js?v=20261129f"></script>
+    <script src="js/builder.js?v=20261129f"></script>
   </body>
 </html>

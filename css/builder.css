@@ -193,3 +193,14 @@ body.bld-open { overflow: hidden; }
   .line .input, .dim .input, .tot__field .input { min-height: 44px; }
   .chip, .compose__tpl button { padding: .65rem .85rem; }
 }
+
+/* ---------- New project + Estimate Builder entry points ---------- */
+.topbar__new { color: #fff !important; border-color: var(--blue) !important; background: linear-gradient(180deg, #5277ea, var(--blue)) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 8px 18px -10px var(--blue-glow) !important; }
+.topbar__new:hover { background: linear-gradient(180deg, #6a8bf2, var(--blue-hover)) !important; }
+.d-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+.d-actions .next-step { margin-top: 0 !important; }
+.d-build { background: linear-gradient(180deg, #19191c, #111113); }
+.d-build svg { color: var(--blue-hover); }
+.np select.input { appearance: none; -webkit-appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 2rem; }
+.np .sheet__foot .btn { padding: .75rem 1.1rem; }
+@media (max-width: 760px) { .np .sheet__foot { flex-direction: column-reverse; align-items: stretch; gap: .6rem; } .np .sheet__foot .link { align-self: center; } }
