@@ -11,6 +11,7 @@
   const money = (n) => "$" + Math.round(n).toLocaleString("en-US");
   const short = (n) => (n >= 1e6 ? "$" + (n / 1e6).toFixed(n >= 1e7 ? 1 : 2).replace(/\.?0+$/, "") + "M" : n >= 1e4 ? "$" + Math.round(n / 1e3) + "K" : n >= 1e3 ? "$" + (Math.round(n / 100) / 10).toString().replace(/\.0$/, "") + "K" : money(n));
   const PAGE_LOADED = Date.now();
+  let calcTimer; // declared up top: calc() runs during start-up
   const DRAFT_KEY = "rf-estimate-draft-v1";
 
   const state = {
@@ -28,6 +29,7 @@
 
   // ---------- Load reference data ----------
   async function load() {
+    townPicker($("est-town")); // our dropdown shows right away, even while towns load
     if (!sb) { showFatal(); return; }
     const t0 = performance.now();
     const [towns, jobs, fin, rates, tiers] = await Promise.all([
@@ -54,6 +56,7 @@
   function renderTowns() {
     const sel = $("est-town");
     sel.innerHTML = '<option value="">Select town</option>' + state.towns.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("") + '<option value="other">Somewhere else</option>';
+    townPicker(sel);
     sel.addEventListener("change", () => {
       setTown(sel.value);
       if (state.town) log("info", "town.select", state.town.name); else if (sel.value === "other") log("info", "town.other", "Outside listed area");
@@ -65,6 +68,49 @@
   function setTown(v) {
     $("est-town").value = v || "";
     state.town = v && v !== "other" ? state.towns.find((t) => String(t.id) === String(v)) || null : null;
+    if ($("est-town")._sync) $("est-town")._sync();
+  }
+
+  // Our own town dropdown (the browser's native menu is hidden but still holds the value)
+  function townPicker(sel) {
+    if (sel._sync) { sel._sync(); return; }
+    const wrap = document.createElement("div");
+    wrap.className = "est-pick";
+    wrap.innerHTML = `<button type="button" class="est-pick__btn" aria-haspopup="listbox" aria-expanded="false"><span class="est-pick__val"></span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+      <ul class="est-pick__list" role="listbox" hidden></ul>`;
+    sel.after(wrap);
+    sel.classList.add("est-pick__native"); sel.tabIndex = -1; sel.setAttribute("aria-hidden", "true");
+    const btn = wrap.querySelector(".est-pick__btn"), list = wrap.querySelector(".est-pick__list"), val = wrap.querySelector(".est-pick__val");
+    const label = document.querySelector('label[for="est-town"]'); if (label) label.addEventListener("click", (e) => { e.preventDefault(); btn.focus(); });
+    let active = -1;
+    const opts = () => [...sel.options];
+    const open = (on) => {
+      list.hidden = !on; btn.setAttribute("aria-expanded", on ? "true" : "false"); wrap.classList.toggle("is-open", on);
+      if (on) {
+        list.innerHTML = opts().map((o, i) => `<li role="option" data-i="${i}" class="${o.value === sel.value ? "is-on" : ""}${o.value ? "" : " is-ph"}" aria-selected="${o.value === sel.value}">${esc(o.textContent)}${o.value === sel.value && o.value ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>' : ""}</li>`).join("");
+        active = Math.max(0, opts().findIndex((o) => o.value === sel.value));
+        mark();
+      }
+    };
+    const mark = () => list.querySelectorAll("li").forEach((li, i) => { li.classList.toggle("is-active", i === active); if (i === active) li.scrollIntoView({ block: "nearest" }); });
+    const pick = (i) => { const o = opts()[i]; if (!o) return; sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true })); sync(); open(false); btn.focus(); };
+    const sync = () => {
+      const o = sel.options[sel.selectedIndex];
+      val.textContent = o ? o.textContent : "Select town";
+      wrap.classList.toggle("has-value", Boolean(sel.value));
+      btn.disabled = sel.options.length <= 1;
+    };
+    sel._sync = sync;
+    btn.addEventListener("click", () => open(list.hidden));
+    list.addEventListener("click", (e) => { const li = e.target.closest("li"); if (li) pick(+li.dataset.i); });
+    btn.addEventListener("keydown", (e) => {
+      if (["ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); if (list.hidden) return open(true); active = Math.max(0, Math.min(opts().length - 1, active + (e.key === "ArrowDown" ? 1 : -1))); mark(); }
+      else if (e.key === "Enter" || e.key === " ") { if (!list.hidden) { e.preventDefault(); pick(active); } }
+      else if (e.key === "Escape") open(false);
+    });
+    document.addEventListener("click", (e) => { if (!wrap.contains(e.target)) open(false); });
+    sync();
   }
 
   function tile(group, slug, title, sub, icon, checked) {
@@ -250,7 +296,6 @@
   $("est-lookup").addEventListener("click", lookup);
 
   // ---------- Math (mirrors calc_ballpark in the database) ----------
-  let calcTimer;
   function compute() {
     const adj = 1 + (state.town ? Number(state.town.travel_adjust_pct) : 3) / 100;
     if (isTierJob()) {

@@ -298,3 +298,29 @@
   .est-tile { padding: .85rem; }
   .est-tile strong { font-size: 1rem; letter-spacing: .01em; }
 }
+
+/* ---------- Town picker (our own dropdown, replaces the browser menu) ---------- */
+.est-pick__native { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0 !important; pointer-events: none !important; overflow: hidden; }
+.est-pick { position: relative; }
+.est-pick__btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: .75rem; text-align: left;
+  background: var(--black); border: 1px solid rgba(255,255,255,.1); padding: .9rem 1rem; color: var(--muted); border-radius: var(--radius); cursor: pointer;
+  transition: border-color .25s var(--ease), box-shadow .25s var(--ease), color .2s; font: inherit; }
+.est-pick.has-value .est-pick__btn { color: var(--white); }
+.est-pick__btn:hover { border-color: rgba(255,255,255,.22); }
+.est-pick__btn:focus-visible, .est-pick.is-open .est-pick__btn { outline: none; border-color: var(--blue); box-shadow: 0 0 0 1px rgba(65,105,225,.35), 0 0 16px rgba(65,105,225,.15); }
+.est-pick__btn:disabled { cursor: progress; }
+.est-pick__btn:disabled .est-pick__val::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: .6rem; border: 2px solid var(--steel-3); border-top-color: var(--blue); border-radius: 50%; animation: estSpin .8s linear infinite; vertical-align: -1px; }
+@keyframes estSpin { to { transform: rotate(360deg); } }
+.est-pick__btn svg { width: 16px; height: 16px; flex: none; color: var(--muted); transition: transform .2s var(--ease), color .2s; }
+.est-pick.is-open .est-pick__btn svg { transform: rotate(180deg); color: var(--blue); }
+.est-pick__list { position: absolute; z-index: 40; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: .3rem 0; list-style: none;
+  background: var(--black-2); border: 1px solid var(--steel-3); border-top: 2px solid var(--blue); box-shadow: 0 20px 40px -12px rgba(0,0,0,.85); max-height: 320px; overflow-y: auto;
+  animation: estPickIn .16s var(--ease); }
+.est-pick__list[hidden] { display: none; }
+@keyframes estPickIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.est-pick__list li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .8rem 1rem; cursor: pointer; color: var(--white); font-weight: 500; transition: background .12s; }
+.est-pick__list li.is-ph { color: var(--muted); font-weight: 400; }
+.est-pick__list li svg { width: 16px; height: 16px; color: var(--blue); flex: none; }
+.est-pick__list li:hover, .est-pick__list li.is-active { background: var(--blue-dim); box-shadow: inset 2px 0 0 var(--blue); }
+.est-pick__list li.is-on { color: var(--white); font-weight: 600; }
+@media (hover: none) { .est-pick__list li { padding: .95rem 1rem; } }
