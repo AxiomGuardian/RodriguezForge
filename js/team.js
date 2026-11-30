@@ -714,7 +714,7 @@
         </div>
         <div class="client__actions">
           ${tel ? `<a class="btn btn-primary btn-sm" href="tel:${esc(tel)}" data-act="call">${icon("phone")}Call</a><a class="btn btn-ghost btn-sm" href="sms:${esc(tel)}" data-act="text">${icon("msg")}Text</a>` : ""}
-          ${r.email ? `<a class="btn btn-ghost btn-sm" href="mailto:${esc(r.email)}?subject=${encodeURIComponent("Your " + (r.job_name || "project") + " estimate request")}" data-act="email">${icon("mail")}Email</a>` : ""}
+          ${r.email ? `<button type="button" class="btn btn-ghost btn-sm" id="to-convo" data-act="email">${icon("mail")}Email</button>` : ""}
           ${r.address ? `<a class="btn btn-ghost btn-sm" href="${mapUrl}" target="_blank" rel="noopener" data-act="map">${icon("pin")}Map</a>` : ""}
         </div>
       </div>
@@ -736,6 +736,24 @@
       ${r.message ? `<div class="panel"><span class="label">Their message</span><p class="message">${esc(r.message)}</p></div>` : ""}
       <div class="panel" id="photos-panel" ${r.photo_count ? "" : "hidden"}><span class="label">Photos</span><div class="photos" id="photos">${Array.from({ length: r.photo_count || 0 }, () => '<span class="ph-skel"></span>').join("")}</div></div>
 
+      <div class="panel docs" id="docs-panel">
+        <div class="panel__top"><span class="label">Estimates and invoices</span>
+          <button type="button" class="btn btn-primary btn-sm" id="new-est">${icon("plus")}Build estimate</button></div>
+        <div id="docs"><span class="skel"></span></div>
+      </div>
+
+      <div class="panel convo" id="convo-panel">
+        <span class="label">Conversation</span>
+        <div class="thread" id="thread"><span class="skel"></span></div>
+        ${r.email ? `<form class="compose" id="compose">
+          <div class="compose__tpl" id="tpls">${TEMPLATES.map((t, i) => `<button type="button" data-t="${i}">${esc(t.label)}</button>`).join("")}</div>
+          <input class="input" id="c-subject" placeholder="Subject" aria-label="Subject" maxlength="200" />
+          <textarea class="input" id="c-body" placeholder="Write to ${esc(String(r.full_name || "the client").split(" ")[0])}..." aria-label="Message"></textarea>
+          <div class="compose__row"><span class="muted compose__to">To ${esc(r.email)}. Replies come to team@rodriguezforge.com.</span>
+          <button class="btn btn-primary btn-sm" type="submit" id="c-send">${icon("send")}Send</button></div>
+        </form>` : `<p class="muted" style="font-size:.88rem">No email on file for this client. Call or text instead.</p>`}
+      </div>
+
       <div class="panel">
         <span class="label">Team notes</span>
         <div class="notes" id="notes"><span class="skel"></span></div>
@@ -755,6 +773,13 @@
     $("note-form").addEventListener("submit", addNote);
     $("note-text").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("note-form").requestSubmit(); });
     $("mark-unread").addEventListener("click", markUnread);
+    $("new-est").addEventListener("click", () => openBuilder(r, null));
+    if ($("to-convo")) $("to-convo").addEventListener("click", () => { $("convo-panel").scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => $("c-body").focus(), 350); });
+    if ($("compose")) {
+      $("compose").addEventListener("submit", sendReply);
+      $("tpls").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (!b) return; const t = TEMPLATES[b.dataset.t]; const f = (x) => x.replace(/\{first\}/g, String(r.full_name || "").split(" ")[0] || "there").replace(/\{project\}/g, (r.job_name || "project").toLowerCase()).replace(/\{me\}/g, (app.me.full_name || "").split(" ")[0]); $("c-subject").value = f(t.subject); $("c-body").value = f(t.body); $("c-body").focus(); });
+      $("c-body").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("compose").requestSubmit(); });
+    }
 
     if (!r.viewed_at) {
       const now = new Date().toISOString();
@@ -763,7 +788,7 @@
       if (error) log("error", "team.request.view", error.message, null, r.id);
     }
     log("info", "team.request.open", "Request opened", null, r.id);
-    loadPhotos(r); loadNotes(r); loadTimeline(r);
+    loadPhotos(r); loadNotes(r); loadTimeline(r); loadDocs(r); loadThread(r);
   }
 
   function renderDetailHeader() {
@@ -838,7 +863,7 @@
     const items = [{ at: r.created_at, c: "var(--orange)", t: "Request received from the website", s: r.photo_count ? `${r.photo_count} photo${r.photo_count > 1 ? "s" : ""} attached` : "" }];
     (msgs.data || []).forEach((m) => items.push({
       at: m.created_at, c: m.status === "failed" ? "var(--orange)" : "var(--blue)", fail: m.status === "failed",
-      t: m.kind === "team_alert" ? "Team alert emailed" : m.kind === "confirmation" ? "Confirmation emailed to client" : "Email sent",
+      t: m.kind === "team_alert" ? "Team alert emailed" : m.kind === "confirmation" ? "Confirmation emailed to client" : m.kind === "estimate" ? "Estimate emailed to client" : m.kind === "invoice" ? "Invoice emailed to client" : "Email sent to client",
       s: m.status === "failed" ? "Failed: " + (m.error || "unknown") : m.to_email,
     }));
     (ev.data || []).forEach((e) => {
@@ -848,6 +873,94 @@
     items.sort((a, b) => new Date(b.at) - new Date(a.at));
     $("timeline").innerHTML = items.map((i) => `<div class="tl${i.fail ? " is-fail" : ""}" style="--c:${i.c}"><i></i><div><b>${esc(i.t)}</b><span>${esc(stamp(i.at))}${i.s ? " · " + esc(i.s) : ""}</span></div></div>`).join("");
   }
+
+  // ---------- Conversation (email the client from here) ----------
+  const TEMPLATES = [
+    { label: "Follow up", subject: "Your {project} with Rodriguez Forge", body: "Hi {first},\n\nThanks for reaching out about your {project}. I'd like to learn a little more and set up a time to come see the space. What days and times work best for you this week?\n\nThank you," },
+    { label: "Walkthrough", subject: "Walkthrough for your {project}", body: "Hi {first},\n\nThis confirms our walkthrough for your {project}. We'll take measurements and talk through what you have in mind. If anything changes, just reply to this email.\n\nSee you then," },
+    { label: "Estimate questions", subject: "About your estimate", body: "Hi {first},\n\nJust checking in on the estimate we sent. Happy to walk through any line, adjust the scope, or talk about scheduling. Let me know what you think.\n\nThank you," },
+    { label: "Thank you", subject: "Thank you from Rodriguez Forge", body: "Hi {first},\n\nThank you for choosing Rodriguez Forge. It was a pleasure working on your {project}. If you need anything at all, just reply here.\n\nThank you again," },
+  ];
+  async function loadThread(r) {
+    const { data, error } = await sb.from("request_messages").select("id, direction, kind, subject, body, status, error, created_at, to_email, attachments, team_members:created_by(full_name)").eq("request_id", r.id).in("kind", ["reply", "estimate", "invoice", "confirmation"]).order("created_at");
+    if (app.openId !== r.id || !$("thread")) return;
+    if (error) { $("thread").innerHTML = `<p class="muted">Couldn't load messages.</p>`; return; }
+    const KIND = { reply: "Email", estimate: "Estimate", invoice: "Invoice", confirmation: "Auto confirmation" };
+    $("thread").innerHTML = (data || []).map((m) => {
+      const who = m.kind === "confirmation" ? "Website" : m.team_members ? m.team_members.full_name : "Team";
+      const files = (m.attachments || []).map((a) => `<button type="button" class="att" data-path="${esc(a.path)}">${icon("doc")}${esc(a.name)}</button>`).join("");
+      const text = String(m.body || "").replace(/\n\n(?:[^\n]*\n){0,3}Rodriguez Forge LLC, Eloy, Arizona\s*$/, "");
+      return `<details class="msg${m.status === "failed" ? " is-fail" : ""}${m.direction === "in" ? " is-in" : ""}" ${m.kind === "confirmation" ? "" : "open"}>
+        <summary><b>${esc(m.subject || KIND[m.kind])}</b><span>${esc(KIND[m.kind])} · ${esc(who)} · ${esc(stamp(m.created_at))}${m.status === "failed" ? " · Failed" : ""}</span></summary>
+        <div class="msg__body">${esc(text)}</div>${files ? `<div class="msg__files">${files}</div>` : ""}</details>`;
+    }).join("") || `<p class="muted" style="font-size:.88rem">No emails yet. Pick a starter below or write your own.</p>`;
+    $("thread").onclick = async (e) => {
+      const b = e.target.closest("[data-path]"); if (!b) return;
+      const w = window.open("", "_blank");
+      const { data: u, error: ue } = await sb.storage.from("documents").createSignedUrl(b.dataset.path, 600);
+      if (ue) { if (w) w.close(); return toast("Couldn't open the PDF", "error"); }
+      if (w) w.location = u.signedUrl; else location.href = u.signedUrl;
+    };
+  }
+  async function callSend(payload) {
+    const { data: { session } } = await sb.auth.getSession();
+    const res = await fetch(SUPABASE_URL + "/functions/v1/send-message", {
+      method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY, Authorization: "Bearer " + (session ? session.access_token : "") },
+      body: JSON.stringify(payload),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || j.msg || "Couldn't send (" + res.status + ")");
+    return j;
+  }
+  async function sendReply(e) {
+    e.preventDefault();
+    const r = row(); if (!r) return;
+    const subject = $("c-subject").value.trim(), body = $("c-body").value.trim();
+    if (!subject || !body) return toast("Add a subject and a message", "error");
+    const btn = $("c-send"); btn.disabled = true; btn.lastChild.textContent = "Sending";
+    try {
+      await callSend({ request_id: r.id, kind: "reply", subject, body });
+      $("c-subject").value = ""; $("c-body").value = "";
+      toast("Sent to " + r.email, "ok"); log("ok", "team.reply.sent", "Reply sent", null, r.id);
+      if (r.status === "new") { r.status = "contacted"; renderAll(); renderDetailHeader(); }
+      loadThread(r); loadTimeline(r);
+    } catch (err) { toast(err.message, "error"); log("error", "team.reply.fail", err.message, null, r.id); }
+    btn.disabled = false; btn.lastChild.textContent = "Send";
+  }
+
+  // ---------- Estimates and invoices on the request ----------
+  async function loadDocs(r) {
+    const [es, inv] = await Promise.all([
+      sb.from("estimates").select("id, number, version, status, total, created_at, sent_at, pdf_path").eq("request_id", r.id).order("version", { ascending: false }),
+      sb.from("invoices").select("id, number, kind, amount, status, issued_at, due_at, paid_at, pdf_path").eq("request_id", r.id).order("issued_at", { ascending: false }),
+    ]);
+    if (app.openId !== r.id || !$("docs")) return;
+    const ES = { draft: "Draft", confirmed: "Ready", sent: "Sent", accepted: "Accepted", declined: "Declined" };
+    const IS = { draft: "Not sent", sent: "Sent", paid: "Paid", void: "Void" };
+    const IK = { deposit: "Deposit", progress: "Progress", final: "Final", full: "Full" };
+    const e1 = (es.data || []).map((x) => `<div class="doc" data-est="${x.id}"><span class="doc__ic">${icon("doc")}</span><div><b>${esc(x.number || "Estimate")}</b><span>${money(x.total)} · ${esc(ES[x.status] || x.status)}${x.sent_at ? " " + esc(stamp(x.sent_at)) : ""}</span></div>
+      <div class="doc__act">${x.pdf_path ? `<button type="button" class="link" data-pdf="${esc(x.pdf_path)}">PDF</button>` : ""}<button type="button" class="btn btn-ghost btn-sm" data-open="${x.id}">Open</button></div></div>`).join("");
+    const i1 = (inv.data || []).map((x) => `<div class="doc is-inv${x.status === "paid" ? " is-paid" : ""}"><span class="doc__ic">${icon("cash")}</span><div><b>${esc(x.number)}</b><span>${esc(IK[x.kind] || "")} · ${money(x.amount)} · ${esc(IS[x.status] || x.status)}${x.status === "paid" && x.paid_at ? " " + esc(stamp(x.paid_at)) : x.due_at ? " · due " + esc(new Date(x.due_at + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })) : ""}</span></div>
+      <div class="doc__act">${x.pdf_path ? `<button type="button" class="link" data-pdf="${esc(x.pdf_path)}">PDF</button>` : ""}${x.status === "sent" || x.status === "draft" ? `<button type="button" class="btn btn-ghost btn-sm" data-paid="${x.id}">Mark paid</button>` : ""}</div></div>`).join("");
+    $("docs").innerHTML = e1 + i1 || `<p class="muted" style="font-size:.88rem">No estimate yet. Build one at the walkthrough: measure rooms, pick the work, and send a PDF estimate and invoice.</p>`;
+    $("docs").onclick = async (e) => {
+      const o = e.target.closest("[data-open]"); if (o) return openBuilder(r, o.dataset.open);
+      const p = e.target.closest("[data-pdf]");
+      if (p) { const w = window.open("", "_blank"); const { data: u, error: ue } = await sb.storage.from("documents").createSignedUrl(p.dataset.pdf, 600); if (ue) { if (w) w.close(); return toast("Couldn't open the PDF", "error"); } if (w) w.location = u.signedUrl; else location.href = u.signedUrl; return; }
+      const pd = e.target.closest("[data-paid]");
+      if (pd) {
+        if (pd.dataset.sure !== "1") { pd.dataset.sure = "1"; pd.textContent = "Tap to confirm"; setTimeout(() => { if (pd.isConnected) { pd.dataset.sure = ""; pd.textContent = "Mark paid"; } }, 3000); return; }
+        const { error } = await sb.from("invoices").update({ status: "paid", paid_at: new Date().toISOString() }).eq("id", pd.dataset.paid);
+        if (error) return toast("Couldn't update: " + error.message, "error");
+        toast("Invoice marked paid", "ok"); log("ok", "team.invoice.paid", "Invoice marked paid", null, r.id); loadDocs(r);
+      }
+    };
+  }
+  function openBuilder(r, estimateId) {
+    if (!window.RFBuilder) return toast("Estimate Builder didn't load. Refresh the page.", "error");
+    window.RFBuilder.open({ request: r, estimateId, me: app.me, onChange: () => { if (app.openId === r.id) { loadDocs(r); loadThread(r); loadTimeline(r); } loadRows(); } });
+  }
+  window.RFTeam = { toast, esc, icon, stamp, log };
 
   // ============================================================
   // Keyboard shortcuts (desktop)
@@ -859,7 +972,7 @@
     const c = cards[app.cursor]; if (c) c.scrollIntoView({ block: "nearest" });
   }
   document.addEventListener("keydown", (e) => {
-    if ($("app").hidden) return;
+    if ($("app").hidden || document.body.classList.contains("bld-open")) return;
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     if (e.key === "Escape") {
       if (!$("lightbox").hidden) { $("lightbox").hidden = true; return; }
@@ -896,6 +1009,10 @@
       arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
       dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
       archive: '<path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/>',
+      plus: '<path d="M12 5v14M5 12h14"/>',
+      send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
+      doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+      cash: '<rect x="2" y="6" width="20" height="12" rx="1"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
     }[n];
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
   }

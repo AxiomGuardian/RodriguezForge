@@ -95,7 +95,8 @@
 
   /* Contact form */
   const form = document.querySelector("#project-form");
-  if (form) {
+  // The live CRM form handler (contact-form.js) takes over when present
+  if (form && !form.hasAttribute("data-live")) {
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       const success = form.querySelector(".form-success");
