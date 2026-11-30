@@ -752,7 +752,8 @@
         </div>
         <span class="field-label">Subject</span>
         <input class="input" id="s-subj" maxlength="200" value="${esc(`Your estimate from Rodriguez Forge: ${e.title || "project"}`)}" />
-        <span class="field-label">Message</span>
+        <div class="s-msghead"><span class="field-label">Message</span><button type="button" class="tpl-ai" id="s-suggest" title="AI writes this email for you. Type rough notes first and it builds around them.">${icon("spark")}<span>Suggest</span></button></div>
+        <div class="ai-why" id="s-why" hidden></div>
         <textarea class="input" id="s-body" data-dictate="message" rows="6">${esc(`Hi ${first},\n\nThank you for having us out. Attached is your estimate for ${(e.title || "the project")}, along with the invoice for the deposit to get you on the schedule.\n\nIf you have any questions or want to change anything, just reply to this email or give me a call.\n\nThank you,`)}</textarea>
         <p class="muted" style="font-size:.85rem;margin-top:.6rem">Sends to ${esc(S.req.email)} with the PDFs attached. A copy is saved on this request.</p>
         <p class="login__msg is-error" id="s-err" hidden></p>
@@ -783,6 +784,32 @@
       sync();
     });
     sh.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeSheet));
+    $("s-suggest").addEventListener("click", async () => {
+      if (!window.RFAI) return toast("AI didn't load. Refresh the page.", "error");
+      const b = $("s-suggest"), w = what(), k = sh.querySelector("#s-kind .is-on");
+      const prev = { subject: $("s-subj").value, body: $("s-body").value };
+      const notes = touched ? $("s-body").value.trim() : "";
+      b.disabled = true; b.querySelector("span").textContent = "Writing";
+      try {
+        const t2 = totals(), r = S.req;
+        const ctx = {
+          client_first_name: first, project: e.title || r.job_name, town: r.town_name || null, scope: e.scope_summary || null, notes_on_estimate: e.notes || null,
+          sending: w === "both" ? "estimate and invoice attached as PDFs" : w === "est" ? "estimate attached as a PDF" : "invoice attached as a PDF",
+          estimate: { number: e.number, total: usd(t2.total), deposit_pct: num(e.deposit_pct), deposit: usd(t2.deposit), valid_days: num(e.valid_days) || 30, already_sent_before: e.status === "sent" },
+          invoice: w !== "est" ? { for: k ? k.textContent.replace(/\$.*$/, "").trim() : null, amount: usd(num($("s-amt").value)), due_in_days: num($("s-due").value) } : null,
+          client_message: r.message ? String(r.message).slice(0, 800) : null,
+          from: { first_name: String((S.me || {}).full_name || "").split(" ")[0] || null },
+        };
+        const out = await window.RFAI.draft({ request_id: r.id, context: ctx, notes, purpose: w === "inv" ? "invoice" : "estimate" });
+        $("s-subj").value = out.subject || prev.subject; $("s-body").value = out.body; touched = true;
+        const why = $("s-why");
+        why.innerHTML = `${icon("spark")}<span>${esc(out.why || "Written for this estimate.")} Edit anything before sending.</span><button type="button" class="link" id="s-undo-ai">Undo</button>`;
+        why.hidden = false;
+        $("s-undo-ai").onclick = () => { $("s-subj").value = prev.subject; $("s-body").value = prev.body; why.hidden = true; };
+        log("ok", "builder.ai.suggest", "Email suggested", { what: w, had_notes: Boolean(notes) }, r.id);
+      } catch (err) { toast(/api key/i.test(err.message) ? "AI key needs updating in Supabase" : err.message, "error"); }
+      b.disabled = false; b.querySelector("span").textContent = "Suggest";
+    });
     sync();
     $("s-go").addEventListener("click", () => doSend({ what: what(), kind: (sh.querySelector("#s-kind .is-on") || {}).dataset?.k || "deposit" }));
   }

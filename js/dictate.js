@@ -214,4 +214,6 @@
     if (log) log("info", "dictate.done", "Dictation finished", { chars: s.final.length, via: s.fallback ? "browser" : "deepgram" });
   }
   window.RFDictate = { scan, stop };
+  // Suggest an email: { context, notes, purpose, request_id } -> { subject, body, why }
+  window.RFAI = { draft: (p) => callFn("polish-text", Object.assign({ mode: "draft" }, p)) };
 })();

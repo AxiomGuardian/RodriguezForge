@@ -746,7 +746,8 @@
         <span class="label">Conversation</span>
         <div class="thread" id="thread"><span class="skel"></span></div>
         ${r.email ? `<form class="compose" id="compose">
-          <div class="compose__tpl" id="tpls">${TEMPLATES.map((t, i) => `<button type="button" data-t="${i}">${esc(t.label)}</button>`).join("")}</div>
+          <div class="compose__tpl" id="tpls"><button type="button" class="tpl-ai" id="c-suggest" title="AI writes the next email for where this job stands. Type rough notes first and it builds around them.">${icon("spark")}<span>Suggest</span></button>${TEMPLATES.map((t, i) => `<button type="button" data-t="${i}">${esc(t.label)}</button>`).join("")}</div>
+          <div class="ai-why" id="c-why" hidden></div>
           <input class="input" id="c-subject" placeholder="Subject" aria-label="Subject" maxlength="200" />
           <textarea class="input" id="c-body" data-dictate="message" placeholder="Write to ${esc(String(r.full_name || "the client").split(" ")[0])}..." aria-label="Message"></textarea>
           <div class="compose__row"><span class="muted compose__to">To ${esc(r.email)}. Replies come to team@rodriguezforge.com.</span>
@@ -777,6 +778,7 @@
     if ($("to-convo")) $("to-convo").addEventListener("click", () => { $("convo-panel").scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => $("c-body").focus(), 350); });
     if ($("compose")) {
       $("compose").addEventListener("submit", sendReply);
+      $("c-suggest").addEventListener("click", () => suggestReply(r));
       $("tpls").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (!b) return; const t = TEMPLATES[b.dataset.t]; const f = (x) => x.replace(/\{first\}/g, String(r.full_name || "").split(" ")[0] || "there").replace(/\{project\}/g, (r.job_name || "project").toLowerCase()).replace(/\{me\}/g, (app.me.full_name || "").split(" ")[0]); $("c-subject").value = f(t.subject); $("c-body").value = f(t.body); $("c-body").focus(); });
       $("c-body").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("compose").requestSubmit(); });
     }
@@ -914,6 +916,50 @@
     if (!res.ok) throw new Error(j.error || j.msg || "Couldn't send (" + res.status + ")");
     return j;
   }
+  // ---------- AI: suggest the next email ----------
+  const daysAgo = (d) => (d ? Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 864e5)) : null);
+  async function jobContext(r) {
+    const [ms, es, iv] = await Promise.all([
+      sb.from("request_messages").select("kind, subject, body, created_at, status").eq("request_id", r.id).in("kind", ["reply", "estimate", "invoice", "confirmation"]).order("created_at", { ascending: false }).limit(4),
+      sb.from("estimates").select("number, title, total, deposit_pct, status, sent_at, valid_days").eq("request_id", r.id).order("version", { ascending: false }).limit(1),
+      sb.from("invoices").select("number, kind, amount, status, due_at, paid_at").eq("request_id", r.id).order("issued_at", { ascending: false }).limit(3),
+    ]);
+    const e = (es.data || [])[0];
+    return {
+      client_first_name: String(r.full_name || "").split(" ")[0] || null,
+      project: r.job_name || null, finish: r.finish_name || null, town: r.town_name || null,
+      stage: STATUS_LABEL[r.status] || r.status, came_from: r.source === "team" ? "added by our team" : r.source === "contact" ? "contact page" : "website estimate request",
+      request_received_days_ago: daysAgo(r.created_at), client_timeline: r.timeline || null, client_paying_with: r.payment_plan || null,
+      client_message: r.message ? String(r.message).slice(0, 1200) : null,
+      website_ballpark: r.ballpark_low ? `${money(r.ballpark_low)} to ${money(r.ballpark_high)}` : null,
+      latest_estimate: e ? { number: e.number, title: e.title, total: money(e.total), status: e.status, sent_days_ago: daysAgo(e.sent_at), deposit_pct: e.deposit_pct, valid_days: e.valid_days } : null,
+      invoices: (iv.data || []).map((x) => ({ number: x.number, kind: x.kind, amount: money(x.amount), status: x.status, due: x.due_at })),
+      recent_emails_newest_first: (ms.data || []).map((m) => ({ kind: m.kind, subject: m.subject, days_ago: daysAgo(m.created_at), text: String(m.body || "").slice(0, 400) })),
+      from: { first_name: String(app.me.full_name || "").split(" ")[0] || null, title: app.me.title || null },
+    };
+  }
+  async function suggestReply(r) {
+    if (!window.RFAI) return toast("AI didn't load. Refresh the page.", "error");
+    const btn = $("c-suggest"), why = $("c-why"), notes = $("c-body").value.trim();
+    const prev = { subject: $("c-subject").value, body: $("c-body").value };
+    btn.disabled = true; btn.classList.add("is-busy"); btn.querySelector("span").textContent = "Writing";
+    try {
+      const out = await window.RFAI.draft({ request_id: r.id, context: await jobContext(r), notes, purpose: "reply" });
+      if (app.openId !== r.id) return;
+      $("c-subject").value = out.subject || prev.subject;
+      $("c-body").value = out.body;
+      $("c-body").dispatchEvent(new Event("input", { bubbles: true }));
+      why.innerHTML = `${icon("spark")}<span>${esc(out.why || "Suggested for where this job stands.")} Edit anything before sending.</span><button type="button" class="link" id="c-undo-ai">Undo</button>`;
+      why.hidden = false;
+      $("c-undo-ai").onclick = () => { $("c-subject").value = prev.subject; $("c-body").value = prev.body; why.hidden = true; };
+      log("ok", "team.ai.suggest", "Email suggested", { had_notes: Boolean(notes) }, r.id);
+    } catch (err) {
+      toast(/api key/i.test(err.message) ? "AI key needs updating in Supabase" : err.message, "error");
+      log("error", "team.ai.suggest", err.message, null, r.id);
+    }
+    btn.disabled = false; btn.classList.remove("is-busy"); btn.querySelector("span").textContent = "Suggest";
+  }
+
   async function sendReply(e) {
     e.preventDefault();
     const r = row(); if (!r) return;
@@ -922,7 +968,7 @@
     const btn = $("c-send"); btn.disabled = true; btn.lastChild.textContent = "Sending";
     try {
       await callSend({ request_id: r.id, kind: "reply", subject, body });
-      $("c-subject").value = ""; $("c-body").value = "";
+      $("c-subject").value = ""; $("c-body").value = ""; $("c-why").hidden = true;
       toast("Sent to " + r.email, "ok"); log("ok", "team.reply.sent", "Reply sent", null, r.id);
       if (r.status === "new") { r.status = "contacted"; renderAll(); renderDetailHeader(); }
       loadThread(r); loadTimeline(r);
@@ -1058,6 +1104,7 @@
       send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
       doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
       check: '<path d="M20 6L9 17l-5-5"/>',
+      spark: '<path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/>',
       cash: '<rect x="2" y="6" width="20" height="12" rx="1"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
     }[n];
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
