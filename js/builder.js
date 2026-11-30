@@ -26,16 +26,17 @@
   // ---------- Price book, labor rates, work recipes (loaded once) ----------
   async function loadBook() {
     if (S.book) return S.book;
-    const [p, l, a, d, b] = await Promise.all([
+    const [p, l, a, d, b, jt] = await Promise.all([
       sb.from("price_items").select("id, name, trade, unit, unit_cost, supplier, is_sample").eq("active", true).order("trade").order("name"),
       sb.from("labor_rates").select("id, role, hourly_rate, is_sample").order("hourly_rate", { ascending: false }),
       sb.from("assemblies").select("*").eq("active", true).order("sort_order"),
       sb.from("app_settings").select("value").eq("key", "estimate_defaults").maybeSingle(),
       sb.from("app_settings").select("value").eq("key", "business_info").maybeSingle(),
+      sb.from("job_types").select("slug, name").eq("active", true).order("sort_order"),
     ]);
     if (p.error || l.error || a.error) throw new Error((p.error || l.error || a.error).message);
     S.book = {
-      prices: p.data || [], labor: l.data || [], assemblies: a.data || [],
+      prices: p.data || [], labor: l.data || [], assemblies: a.data || [], jobs: (jt && jt.data) || [],
       defaults: Object.assign({ markup_pct: 20, tax_pct: 0, deposit_pct: 30, valid_days: 30, invoice_due_days: 15, payment_terms: "" }, (d.data && d.data.value) || {}),
       biz: Object.assign({ name: "Rodriguez Forge LLC", city: "Eloy, Arizona", phone: "", email: "team@rodriguezforge.com", website: "rodriguezforge.com", license: "" }, (b.data && b.data.value) || {}),
     };
@@ -164,6 +165,7 @@
         <button type="button" class="back" id="bld-close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Done</button>
         <div class="bld__title" id="bld-title"></div>
         <span class="bld__save" id="bld-save"></span>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="save-draft" id="bld-draft">${icon("check")}<span>Save draft</span></button>
         <button type="button" class="btn btn-ghost btn-sm" id="bld-preview">${icon("doc")}<span>Preview</span></button>
         <button type="button" class="btn btn-primary btn-sm" id="bld-send">${icon("send")}<span>Send</span></button>
       </header>
@@ -199,8 +201,12 @@
       ${sent ? `<div class="bld-note">This estimate was already sent. Changes save to it. Tap Send again to share the update.</div>` : ""}
       <div class="bld-card">
         <span class="label">Scope</span>
-        <input class="input bld-title-in" data-f="title" value="${esc(e.title || "")}" placeholder="Kitchen remodel" maxlength="160" aria-label="Estimate title" />
-        <textarea class="input" data-f="scope_summary" rows="3" placeholder="What's included. Example: Remove carpet in 3 bedrooms, install LVP, new baseboard, paint walls and ceilings." aria-label="Scope summary">${esc(e.scope_summary || "")}</textarea>
+        <div class="ttl">
+          <input class="input bld-title-in" data-f="title" id="bld-ttl" value="${esc(e.title || "")}" placeholder="Pick a type or type your own" maxlength="160" aria-label="Estimate title" autocomplete="off" />
+          <button type="button" class="ttl__btn" data-act="ttl" aria-label="Choose project type"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+          <div class="ttl__menu" id="ttl-menu" hidden></div>
+        </div>
+        <textarea class="input" data-f="scope_summary" data-dictate="scope" rows="4" placeholder="What's included. Example: Remove carpet in 3 bedrooms, install LVP, new baseboard, paint walls and ceilings." aria-label="Scope summary">${esc(e.scope_summary || "")}</textarea>
       </div>
       <div id="bld-rooms">${e.rooms.map(roomHTML).join("")}</div>
       <button type="button" class="bld-add-room" data-act="add-room">${icon("plus")}Add room or area</button>
@@ -211,7 +217,7 @@
       </div>
       <div class="bld-card">
         <span class="label">Notes on the estimate</span>
-        <textarea class="input" data-f="notes" rows="3" placeholder="Exclusions, schedule, what the client provides. Example: Client picks tile. Price assumes no subfloor repair." aria-label="Notes">${esc(e.notes || "")}</textarea>
+        <textarea class="input" data-f="notes" data-dictate="notes" rows="4" placeholder="Exclusions, schedule, what the client provides. Example: Client picks tile. Price assumes no subfloor repair." aria-label="Notes">${esc(e.notes || "")}</textarea>
       </div>`;
     renderSide();
     paintSave();
@@ -225,7 +231,7 @@
         <input class="input room__name" data-rf="name" value="${esc(rm.name)}" aria-label="Room name" maxlength="60" />
         <button type="button" class="room__x" data-act="del-room" data-room="${rm.id}" aria-label="Remove room">×</button>
       </div>
-      <div class="room__dims">${f("l", "Length ft", "14")}${f("w", "Width ft", "12")}${f("h", "Height ft", "8")}${f("doors", "Doors", "0")}${f("windows", "Windows", "0")}${f("outlets", "Outlets", "0")}</div>
+      <div class="room__dims">${f("l", "Length ft", "")}${f("w", "Width ft", "")}${f("h", "Height ft", "8")}${f("doors", "Doors", "0")}${f("windows", "Windows", "0")}${f("outlets", "Outlets", "0")}</div>
       <div class="room__calc" data-calc="${rm.id}">${calcHTML(m)}</div>
       <div class="room__work">${S.book.assemblies.map((a) => `<button type="button" class="chip${rm.work.includes(a.slug) ? " is-on" : ""}" data-act="work" data-slug="${a.slug}" data-room="${rm.id}">${rm.work.includes(a.slug) ? "✓ " : "+ "}${esc(a.name)}</button>`).join("")}</div>
       <div class="lines" data-lines="${rm.id}">${linesHTML(rm.id)}</div>
@@ -355,6 +361,12 @@
   function onClick(e) {
     const b = e.target.closest("[data-act]"); if (!b || b.closest("#bld-sheet") || b.closest("#bld-pick")) return;
     const act = b.dataset.act;
+    if (act === "ttl") return toggleTitleMenu();
+    if (act === "ttl-pick") {
+      const i = $("bld-ttl"); i.value = b.dataset.v; S.est.title = b.dataset.v; $("ttl-menu").hidden = true; dirty();
+      i.focus(); i.setSelectionRange(i.value.length, i.value.length); return;
+    }
+    if (act === "save-draft") { S.dirty = true; return saveNow().then((ok) => ok !== false && toast(`Draft saved as ${S.est.number}. Find it on the request any time.`, "ok")); }
     if (act === "add-room") {
       const rm = { id: uid(), name: "Room " + (S.est.rooms.length + 1), l: "", w: "", h: "8", doors: "", windows: "", outlets: "", work: [], manual: [] };
       S.est.rooms.push(rm);
@@ -394,6 +406,19 @@
     if (act === "add-line") return openPick(b.dataset.room || null, b);
   }
   function renderSideSampleCheck() { renderSide(); }
+
+  // Project type menu (pick one, or type your own)
+  function toggleTitleMenu() {
+    const m = $("ttl-menu");
+    if (!m.hidden) { m.hidden = true; return; }
+    const town = S.req.town_name ? " in " + S.req.town_name : "";
+    const types = (S.book.jobs && S.book.jobs.length ? S.book.jobs.map((j) => j.name) : ["New Construction", "Remodel", "Addition", "Repairs & Upgrades"]);
+    const opts = [];
+    types.forEach((t) => { opts.push(t); if (town) opts.push(t + town); });
+    m.innerHTML = opts.map((o) => `<button type="button" data-act="ttl-pick" data-v="${esc(o)}">${esc(o)}</button>`).join("") + `<p>Or type your own, like "Kitchen remodel".</p>`;
+    m.hidden = false;
+  }
+  document.addEventListener("click", (e) => { const m = $("ttl-menu"); if (m && !m.hidden && !e.target.closest(".ttl")) m.hidden = true; });
 
   // ---------- Price book picker ----------
   function openPick(roomId, anchor) {
@@ -442,7 +467,7 @@
   function dirty() { S.dirty = true; paintSave("Unsaved"); clearTimeout(S.saveTimer); S.saveTimer = setTimeout(saveNow, 1200); }
   function paintSave(state) {
     const el = $("bld-save"); if (!el) return;
-    const s = state || (S.saved ? "Saved" : "Not saved yet");
+    const s = state || (S.saved ? "Saved" : "New draft");
     el.textContent = s; el.className = "bld__save" + (s === "Saved" ? " is-ok" : s.startsWith("Couldn't") ? " is-err" : "");
   }
   function payload() {
@@ -495,6 +520,11 @@
   async function pdfLib() {
     if (!(window.jspdf && window.jspdf.jsPDF)) await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
     if (!window.jspdf.jsPDF.API.autoTable) await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js");
+    if (!S.logo) {
+      const load = (src) => new Promise((res) => { const im = new Image(); im.onload = () => { const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext("2d").drawImage(im, 0, 0); res({ data: c.toDataURL("image/jpeg", 0.92), r: im.naturalHeight / im.naturalWidth }); }; im.onerror = () => res(null); im.src = src; });
+      const [e, w] = await Promise.all([load("assets/pdf/emblem.jpg?v=1"), load("assets/pdf/wordmark.jpg?v=1")]);
+      if (e && w) S.logo = { emblem: e.data, er: e.r, word: w.data, wr: w.r };
+    }
     return window.jspdf.jsPDF;
   }
   const C = { black: [10, 10, 10], ink: [31, 31, 31], gray: [110, 106, 100], light: [138, 133, 128], rule: [228, 222, 212], warm: [248, 245, 240], blue: [65, 105, 225], orange: [227, 107, 44] };
@@ -503,12 +533,21 @@
     const W = doc.internal.pageSize.getWidth();
     doc.setFillColor(...C.black); doc.rect(0, 0, W, 92, "F");
     doc.setFillColor(...C.orange); doc.rect(0, 92, W, 3, "F");
-    doc.setFont("helvetica", "bold"); doc.setFontSize(21); doc.setTextColor(255, 255, 255);
-    doc.text("RODRIGUEZ", 44, 46, { charSpace: 1.5 });
-    const w1 = doc.getTextWidth("RODRIGUEZ") + 9 * 1.5 + 8;
-    doc.setTextColor(...C.blue); doc.text("FORGE", 44 + w1, 46, { charSpace: 1.5 });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(...C.light);
-    doc.text(S.book.biz.city.toUpperCase(), 44, 62, { charSpace: 2 });
+    if (S.logo) {
+      // Official logo: emblem + RODRIGUEZ FORGE / LLC wordmark
+      doc.addImage(S.logo.emblem, "JPEG", 40, 16, 72, 72 * S.logo.er);
+      const ww = 200;
+      doc.addImage(S.logo.word, "JPEG", 124, 30, ww, ww * S.logo.wr);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...C.light);
+      doc.text(S.book.biz.city.toUpperCase(), 124, 30 + ww * S.logo.wr + 14, { charSpace: 2.2 });
+    } else {
+      doc.setFont("helvetica", "bold"); doc.setFontSize(21); doc.setTextColor(255, 255, 255);
+      doc.text("RODRIGUEZ", 44, 46, { charSpace: 1.5 });
+      const w1 = doc.getTextWidth("RODRIGUEZ") + 9 * 1.5 + 8;
+      doc.setTextColor(...C.blue); doc.text("FORGE", 44 + w1, 46, { charSpace: 1.5 });
+      doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(...C.light);
+      doc.text(S.book.biz.city.toUpperCase(), 44, 62, { charSpace: 2 });
+    }
     doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.setTextColor(255, 255, 255);
     doc.text(kind, W - 44, 42, { align: "right", charSpace: 2 });
     doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(200, 194, 184);
@@ -714,7 +753,7 @@
         <span class="field-label">Subject</span>
         <input class="input" id="s-subj" maxlength="200" value="${esc(`Your estimate from Rodriguez Forge: ${e.title || "project"}`)}" />
         <span class="field-label">Message</span>
-        <textarea class="input" id="s-body" rows="6">${esc(`Hi ${first},\n\nThank you for having us out. Attached is your estimate for ${(e.title || "the project")}, along with the invoice for the deposit to get you on the schedule.\n\nIf you have any questions or want to change anything, just reply to this email or give me a call.\n\nThank you,`)}</textarea>
+        <textarea class="input" id="s-body" data-dictate="message" rows="6">${esc(`Hi ${first},\n\nThank you for having us out. Attached is your estimate for ${(e.title || "the project")}, along with the invoice for the deposit to get you on the schedule.\n\nIf you have any questions or want to change anything, just reply to this email or give me a call.\n\nThank you,`)}</textarea>
         <p class="muted" style="font-size:.85rem;margin-top:.6rem">Sends to ${esc(S.req.email)} with the PDFs attached. A copy is saved on this request.</p>
         <p class="login__msg is-error" id="s-err" hidden></p>
       </div>

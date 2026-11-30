@@ -748,7 +748,7 @@
         ${r.email ? `<form class="compose" id="compose">
           <div class="compose__tpl" id="tpls">${TEMPLATES.map((t, i) => `<button type="button" data-t="${i}">${esc(t.label)}</button>`).join("")}</div>
           <input class="input" id="c-subject" placeholder="Subject" aria-label="Subject" maxlength="200" />
-          <textarea class="input" id="c-body" placeholder="Write to ${esc(String(r.full_name || "the client").split(" ")[0])}..." aria-label="Message"></textarea>
+          <textarea class="input" id="c-body" data-dictate="message" placeholder="Write to ${esc(String(r.full_name || "the client").split(" ")[0])}..." aria-label="Message"></textarea>
           <div class="compose__row"><span class="muted compose__to">To ${esc(r.email)}. Replies come to team@rodriguezforge.com.</span>
           <button class="btn btn-primary btn-sm" type="submit" id="c-send">${icon("send")}Send</button></div>
         </form>` : `<p class="muted" style="font-size:.88rem">No email on file for this client. Call or text instead.</p>`}
@@ -758,7 +758,7 @@
         <span class="label">Team notes</span>
         <div class="notes" id="notes"><span class="skel"></span></div>
         <form class="note-form" id="note-form">
-          <textarea class="input" id="note-text" placeholder="Called, left voicemail. Walkthrough Tuesday 9am." aria-label="Add a note"></textarea>
+          <textarea class="input" id="note-text" data-dictate="note" placeholder="Called, left voicemail. Walkthrough Tuesday 9am." aria-label="Add a note"></textarea>
           <button class="btn btn-primary btn-sm" type="submit">Add note</button>
         </form>
       </div>
@@ -1057,6 +1057,7 @@
       plus: '<path d="M12 5v14M5 12h14"/>',
       send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
       doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+      check: '<path d="M20 6L9 17l-5-5"/>',
       cash: '<rect x="2" y="6" width="20" height="12" rx="1"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
     }[n];
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;

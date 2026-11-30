@@ -14,8 +14,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="css/team.css?v=20261129f" />
-    <link rel="stylesheet" href="css/builder.css?v=20261129f" />
+    <link rel="stylesheet" href="css/team.css?v=20261129g" />
+    <link rel="stylesheet" href="css/builder.css?v=20261129g" />
   </head>
   <body>
     <!-- ================= Login ================= -->
@@ -231,7 +231,7 @@
         </div>
         <span class="field-label">Where it stands</span>
         <div class="seg" id="np-status"><button type="button" data-s="new" class="is-on">New lead</button><button type="button" data-s="walkthrough">Walkthrough</button><button type="button" data-s="won">Already won</button></div>
-        <span class="field-label">Notes</span><textarea class="input" id="np-msg" rows="3" placeholder="What they want done, how they found us."></textarea>
+        <span class="field-label">Notes</span><textarea class="input" id="np-msg" data-dictate="note" rows="3" placeholder="What they want done, how they found us."></textarea>
         <p class="login__msg is-error" id="np-err" hidden></p>
       </div>
       <div class="sheet__foot"><button type="button" class="link" data-np-close>Cancel</button><button type="submit" class="btn btn-ghost" id="np-save">Save</button><button type="button" class="btn btn-primary" id="np-build">Save and build estimate</button></div>
@@ -277,8 +277,9 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-    <script src="js/rf-log.js?v=20261129f"></script>
-    <script src="js/team.js?v=20261129f"></script>
-    <script src="js/builder.js?v=20261129f"></script>
+    <script src="js/rf-log.js?v=20261129g"></script>
+    <script src="js/team.js?v=20261129g"></script>
+    <script src="js/builder.js?v=20261129g"></script>
+    <script src="js/dictate.js?v=20261129g"></script>
   </body>
 </html>
