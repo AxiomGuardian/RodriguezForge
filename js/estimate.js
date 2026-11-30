@@ -292,6 +292,7 @@
     $("est-restart").hidden = !(state.job || $("est-address").value.trim() || state.town);
 
     if (!ready) {
+      clearTimeout(calcTimer);
       const msg = !state.job ? "Pick a project type" : isTierJob() && !state.tier ? "Pick a job size" : "Answer the questions";
       $("est-range").innerHTML = `<span class="est-dash">${msg}</span>`;
       $("est-bar-fill").style.width = "0%";
@@ -303,7 +304,8 @@
     $("est-dock-range").textContent = `${short(out.low)} to ${short(out.high)}`;
     if ($("req-done").hidden) $("est-dock").hidden = false;
     clearTimeout(calcTimer);
-    calcTimer = setTimeout(() => log("info", "estimate.calculate", `${short(out.low)}-${short(out.high)}`, { job: state.job, tier: state.tier, finish: state.finish, size: isTierJob() ? null : state.size, town: state.town && state.town.slug }), 1200);
+    const snap = [`${short(out.low)}-${short(out.high)}`, { job: state.job, tier: state.tier, finish: state.finish, size: isTierJob() ? null : state.size, town: state.town && state.town.slug }];
+    calcTimer = setTimeout(() => log("info", "estimate.calculate", snap[0], snap[1]), 1200);
   }
 
   // ---------- Remember answers on this device ----------

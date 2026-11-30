@@ -79,7 +79,10 @@
       snapshot(wrap); setText(wrap, j.text);
       toast("Cleaned up. Tap undo to put it back.", "ok");
       if (log) log("ok", "dictate.polish", "Text polished", { kind: ta.dataset.dictate, model: j.model });
-    } catch (e) { toast(e.message, "error"); if (log) log("error", "dictate.polish", e.message); }
+    } catch (e) {
+      toast(/api key/i.test(e.message) ? "Polish is off right now: the AI key needs to be updated in Supabase. Your text is unchanged." : e.message, "error");
+      if (log) log("error", "dictate.polish", e.message);
+    }
     btn.disabled = false; wrap.classList.remove("is-polish"); btn.querySelector("span").textContent = "Polish";
   }
 
@@ -106,6 +109,16 @@
     const bars = wrap.querySelectorAll(".dict__bars i"), buf = new Uint8Array(s.analyser.frequencyBinCount);
     const draw = () => { s.analyser.getByteFrequencyData(buf); bars.forEach((b, i) => { let a = 0; for (let k = 0; k < 3; k++) a += buf[i * 3 + k + 1] || 0; b.style.height = 3 + Math.min(1, (a / 3 / 255) * 1.6) * 15 + "px"; }); s.raf = requestAnimationFrame(draw); };
     draw();
+    // Capture audio right away so the first words aren't lost while connecting
+    s.queue = [];
+    s.proc = s.ctx.createScriptProcessor(2048, 1, 1);
+    s.proc.onaudioprocess = (e) => {
+      const f = e.inputBuffer.getChannelData(0), out = new Int16Array(f.length);
+      for (let i = 0; i < f.length; i++) { const x = Math.max(-1, Math.min(1, f[i])); out[i] = x < 0 ? x * 0x8000 : x * 0x7fff; }
+      if (s.ws && s.ws.readyState === 1) s.ws.send(out.buffer);
+      else if (s.queue && s.queue.length < 400) s.queue.push(out.buffer);
+    };
+    src.connect(s.proc); s.proc.connect(s.ctx.destination);
     try {
       const tok = await callFn("deepgram-token");
       if (s.stopped) return;
@@ -117,25 +130,20 @@
   }
   function openSocket(s, tok, src) {
     const rate = s.ctx.sampleRate;
-    const url = `wss://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true&interim_results=true&endpointing=300&encoding=linear16&sample_rate=${rate}&channels=1`;
+    const url = `wss://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true&interim_results=true&endpointing=200&encoding=linear16&sample_rate=${rate}&channels=1`;
     const ws = new WebSocket(url, [tok.mode === "bearer" ? "bearer" : "token", tok.access_token]);
     s.ws = ws; ws.binaryType = "arraybuffer";
     ws.onopen = () => {
-      s.proc = s.ctx.createScriptProcessor(4096, 1, 1);
-      s.proc.onaudioprocess = (e) => {
-        if (ws.readyState !== 1) return;
-        const f = e.inputBuffer.getChannelData(0), out = new Int16Array(f.length);
-        for (let i = 0; i < f.length; i++) { const x = Math.max(-1, Math.min(1, f[i])); out[i] = x < 0 ? x * 0x8000 : x * 0x7fff; }
-        ws.send(out.buffer);
-      };
-      src.connect(s.proc); s.proc.connect(s.ctx.destination);
+      (s.queue || []).forEach((b) => ws.send(b)); s.queue = null; // send what was said while connecting
       s.live = true;
     };
     ws.onmessage = (m) => {
       try {
         const d = JSON.parse(m.data);
         const t = d.channel && d.channel.alternatives && d.channel.alternatives[0] && d.channel.alternatives[0].transcript;
-        if (t && d.is_final) { s.final = join(s.final, t); setText(s.wrap, join(s.base, s.final)); }
+        if (!t && !d.is_final) return;
+        if (d.is_final) { if (t) s.final = join(s.final, t); setText(s.wrap, join(s.base, s.final)); }
+        else setText(s.wrap, join(s.base, join(s.final, t))); // words appear as you talk, then settle
       } catch (_) {}
     };
     ws.onerror = () => {};
@@ -149,7 +157,7 @@
     r.lang = "en-US"; r.continuous = true; r.interimResults = false;
     r.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) { s.final = join(s.final, e.results[i][0].transcript); setText(s.wrap, join(s.base, s.final)); } };
     r.onend = () => { if (!s.stopped) try { r.start(); } catch (_) {} };
-    s.fallback = true;
+    s.fallback = true; s.queue = null;
     try { r.start(); } catch (_) {}
   }
   function stop() {
