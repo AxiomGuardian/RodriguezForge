@@ -19,7 +19,7 @@
   <body>
     <!-- ================= Login ================= -->
     <main class="login" id="login" hidden>
-      <div class="login__grid" aria-hidden="true"></div>
+      <div class="login__bg" aria-hidden="true"><div class="login__beam"></div><div class="login__grid"></div><div class="login__fx" id="login-fx"></div></div>
       <div class="login__card">
         <a class="login__brand" href="index.html">
           <img src="assets/logo/emblem.png" alt="" width="44" height="44" />
@@ -79,7 +79,9 @@
         </a>
         <div class="search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-          <input id="search" type="search" placeholder="Search name, phone, town" aria-label="Search requests" />
+          <input id="search" type="search" placeholder="Search name, phone, town, project" aria-label="Search requests" autocomplete="off" />
+          <span class="search__count" id="search-count" hidden></span>
+          <kbd class="search__kbd">/</kbd>
         </div>
         <div class="views" role="tablist" aria-label="View">
           <button type="button" class="views__btn is-on" data-view="list" role="tab" aria-selected="true" title="List (L)">

@@ -155,6 +155,32 @@
     log("ok", "team.password.set", "Password set");
   });
 
+
+  // ---------- Login background: grid-locked light streaks (same as the homepage hero) ----------
+  (function loginStreaks() {
+    const fx = $("login-fx");
+    if (!fx || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const CELL = 80;
+    const spawn = (row, delay) => {
+      const line = document.createElement("span");
+      line.className = "warp-line";
+      line.style.top = row * CELL - 0.5 + "px";
+      line.style.setProperty("--delay", delay + "ms");
+      fx.appendChild(line);
+      setTimeout(() => line.remove(), 3200 + delay);
+    };
+    const firePair = () => {
+      if ($("login").hidden) return;
+      const maxRow = Math.max(4, Math.floor((fx.clientHeight || innerHeight) * 0.85 / CELL) - 1);
+      const top = 1 + Math.floor(Math.random() * Math.max(1, Math.floor(maxRow * 0.4)));
+      let bot = Math.floor(maxRow * 0.55) + Math.floor(Math.random() * Math.max(1, maxRow - Math.floor(maxRow * 0.55)));
+      if (bot <= top) bot = Math.min(maxRow, top + 2);
+      spawn(top, 0); spawn(bot, 480);
+    };
+    setTimeout(firePair, 700);
+    setInterval(firePair, 2600);
+  })();
+
   // ============================================================
   // Boot
   // ============================================================
@@ -265,12 +291,13 @@
       if (app.filter === "open" && !OPEN.includes(r.status)) return false;
       if (app.filter !== "open" && app.filter !== "all" && r.status !== app.filter) return false;
       if (!q) return true;
-      return [r.full_name, r.phone, r.email, r.town_name, r.address, r.job_name].some((v) => String(v || "").toLowerCase().includes(q));
+      return hay(r).includes(q);
     });
   }
+  const hay = (r) => [r.full_name, r.phone, String(r.phone || "").replace(/\D/g, ""), r.email, r.town_name, r.county, r.address, r.job_name, r.tier_name, r.finish_name, r.message, STATUS_LABEL[r.status]].map((v) => String(v || "")).join(" ").toLowerCase();
   function searchHit(r) {
     const q = app.search.toLowerCase();
-    return !q || [r.full_name, r.phone, r.email, r.town_name, r.address, r.job_name].some((v) => String(v || "").toLowerCase().includes(q));
+    return !q || hay(r).includes(q);
   }
 
   function renderPipeline() {
@@ -282,8 +309,20 @@
     $("list-title").textContent = cur ? (cur[0] === "open" ? "Open requests" : cur[1]) : "Requests";
   }
   $("pipeline").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; app.filter = b.dataset.f; app.cursor = -1; renderPipeline(); renderList(); });
-  $("search").addEventListener("input", () => { app.search = $("search").value.trim(); app.cursor = -1; renderList(); renderBoard(); });
+  $("search").addEventListener("input", () => {
+    app.search = $("search").value.trim(); app.cursor = -1;
+    if (app.search && app.filter !== "all") { app.filter = "all"; renderPipeline(); }
+    renderList(); renderBoard();
+    const n = app.search ? app.rows.filter((r) => hay(r).includes(app.search.toLowerCase())).length : 0;
+    $("search-count").hidden = !app.search; $("search-count").textContent = n + (n === 1 ? " match" : " matches");
+  });
 
+  function hl(text) {
+    const s = esc(text); const q = app.search.trim();
+    if (!q) return s;
+    const re = new RegExp("(" + esc(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "ig");
+    return s.replace(re, "<mark>$1</mark>");
+  }
   function sizeOf(r) { return r.tier_name || (r.size_value ? Number(r.size_value).toLocaleString() + " sq ft" : ""); }
 
   function quickActions(r) {
@@ -303,9 +342,9 @@
       <div class="card__swipe card__swipe--arch">${icon("archive")}<span>Archive</span></div>
       <div class="card__face">
         <div class="card__top">${r.viewed_at ? "" : '<span class="card__dot" title="New"></span>'}<span class="card__job">${esc(r.job_name || "Request")}</span>${compact ? "" : `<span class="pill s-${r.status}">${esc(STATUS_LABEL[r.status] || r.status)}</span>`}<span class="card__when">${ago(r.created_at)}</span></div>
-        <div class="card__name">${esc(r.full_name)}</div>
-        <div class="card__meta">${esc(meta)}</div>
-        ${r.message && !compact ? `<div class="card__msg">${esc(r.message)}</div>` : ""}
+        <div class="card__name">${hl(r.full_name)}</div>
+        <div class="card__meta">${hl(meta)}</div>
+        ${r.message && !compact ? `<div class="card__msg">${hl(r.message)}</div>` : ""}
         ${quickActions(r)}
       </div>
     </div>`;
