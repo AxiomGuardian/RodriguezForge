@@ -27,12 +27,30 @@
         </a>
         <span class="eyebrow">Team login</span>
 
-        <form id="login-email" novalidate>
+        <form id="login-pass" method="post" action="#" novalidate>
           <h1>Sign in</h1>
-          <p class="muted">We'll email you a login code.</p>
           <label class="field-label" for="email">Work email</label>
-          <input class="input" id="email" type="email" autocomplete="email" inputmode="email" placeholder="you@rodriguezforge.com" required />
+          <input class="input" id="email" name="username" type="email" autocomplete="username" inputmode="email" placeholder="you@rodriguezforge.com" required />
+          <label class="field-label" for="password">Password</label>
+          <div class="pw">
+            <input class="input" id="password" name="password" type="password" autocomplete="current-password" required />
+            <button type="button" class="pw__toggle" data-for="password" aria-label="Show password">Show</button>
+          </div>
+          <button class="btn btn-primary btn-full" type="submit" id="pass-signin">Sign in</button>
+          <div class="login__row login__row--center">
+            <button type="button" class="link" id="use-code">First time or forgot password? Email me a code</button>
+          </div>
+        </form>
+
+        <form id="login-email" novalidate hidden>
+          <h1>Get a login code</h1>
+          <p class="muted">We'll email a code to your work email.</p>
+          <label class="field-label" for="email2">Work email</label>
+          <input class="input" id="email2" type="email" autocomplete="email" inputmode="email" placeholder="you@rodriguezforge.com" required />
           <button class="btn btn-primary btn-full" type="submit" id="send-code">Send code</button>
+          <div class="login__row login__row--center">
+            <button type="button" class="link" id="use-pass">Sign in with password instead</button>
+          </div>
         </form>
 
         <form id="login-code" novalidate hidden>
@@ -76,6 +94,7 @@
           <div class="me__menu" id="me-menu" hidden>
             <div class="me__who"><b id="me-name"></b><span id="me-role"></span></div>
             <a href="estimate.html" target="_blank" rel="noopener">Open estimate page</a>
+            <button type="button" id="set-pass-btn">Set or change password</button>
             <button type="button" id="shortcuts-btn">Keyboard shortcuts</button>
             <button type="button" id="sign-out" class="me__out">Sign out</button>
           </div>
@@ -115,6 +134,24 @@
     </div>
     <div class="toasts" id="toasts" aria-live="polite"></div>
     <div class="menu-pop" id="status-pop" role="menu" hidden></div>
+    <div class="keys" id="pass-sheet" hidden>
+      <form class="keys__card" id="pass-form" method="post" action="#" novalidate>
+        <h2 id="pass-title">Set your password</h2>
+        <p class="muted" id="pass-why">Next time, sign in with your email and password. Your iPad or phone can save it and fill it with Face ID.</p>
+        <input type="email" name="username" id="pass-user" autocomplete="username" hidden />
+        <label class="field-label" for="new-password">New password</label>
+        <div class="pw">
+          <input class="input" id="new-password" name="new-password" type="password" autocomplete="new-password" minlength="10" required />
+          <button type="button" class="pw__toggle" data-for="new-password" aria-label="Show password">Show</button>
+        </div>
+        <p class="pw__hint">At least 10 characters. Let your device suggest a strong one.</p>
+        <p class="login__msg is-error" id="pass-msg" hidden></p>
+        <div class="pass__row">
+          <button type="button" class="link" id="pass-later">Later</button>
+          <button type="submit" class="btn btn-primary" id="pass-save">Save password</button>
+        </div>
+      </form>
+    </div>
     <div class="keys" id="keys" hidden>
       <div class="keys__card">
         <h2>Keyboard shortcuts</h2>

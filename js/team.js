@@ -54,7 +54,32 @@
   // ============================================================
   const loginMsg = $("login-msg");
   function say(msg, error) { loginMsg.textContent = msg; loginMsg.hidden = !msg; loginMsg.classList.toggle("is-error", Boolean(error)); }
-  function showLogin() { $("app").hidden = true; $("login").hidden = false; $("login-email").hidden = false; $("login-code").hidden = true; setTimeout(() => $("email").focus(), 50); }
+  function showStep(id) { ["login-pass", "login-email", "login-code"].forEach((f) => ($(f).hidden = f !== id)); }
+  function showLogin() { $("app").hidden = true; $("login").hidden = false; showStep("login-pass"); setTimeout(() => ($("email").value ? $("password") : $("email")).focus(), 50); }
+
+  // Show / hide password buttons
+  document.querySelectorAll(".pw__toggle").forEach((b) => b.addEventListener("click", () => {
+    const inp = $(b.dataset.for), show = inp.type === "password";
+    inp.type = show ? "text" : "password"; b.textContent = show ? "Hide" : "Show";
+  }));
+
+  // ---- Email + password (main way in) ----
+  $("login-pass").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = $("email").value.trim().toLowerCase(), password = $("password").value;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return say("Enter your work email.", true);
+    if (!password) return say("Enter your password, or get a code by email.", true);
+    const btn = $("pass-signin"); btn.disabled = true; btn.textContent = "Signing in…"; say("");
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    btn.disabled = false; btn.textContent = "Sign in";
+    if (error) { log("warn", "team.login.password.fail", error.message); $("password").value = ""; return say("That email and password didn't match. Try again, or get a code by email.", true); }
+    log("ok", "team.login.password", "Signed in with password");
+    boot();
+  });
+
+  // ---- Code by email (first time, or forgot password) ----
+  $("use-code").addEventListener("click", () => { say(""); $("email2").value = $("email").value; showStep("login-email"); $("email2").focus(); });
+  $("use-pass").addEventListener("click", () => { say(""); $("email").value = $("email2").value || $("email").value; showStep("login-pass"); $("email").focus(); });
 
   async function sendCode(email) {
     const res = await fetch(`${SUPABASE_URL}/functions/v1/team-auth`, {
@@ -62,10 +87,9 @@
     });
     return res.json().catch(() => ({ ok: false, message: "Couldn't reach the server." }));
   }
-
   $("login-email").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const email = $("email").value.trim().toLowerCase();
+    const email = $("email2").value.trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return say("Enter a valid email.", true);
     const btn = $("send-code"); btn.disabled = true; btn.textContent = "Sending…"; say("");
     const r = await sendCode(email);
@@ -73,7 +97,7 @@
     log("info", "team.login.request", r.ok ? "Code requested" : "Code request failed");
     if (!r.ok) return say(r.message || "Couldn't send a code.", true);
     $("code-email").textContent = email;
-    $("login-email").hidden = true; $("login-code").hidden = false;
+    showStep("login-code");
     say("If that email is on the team, the code is on its way. Check spam if you don't see it.");
     setTimeout(() => $("code").focus(), 50);
   });
@@ -90,12 +114,45 @@
     const { error } = await sb.auth.verifyOtp({ email, token, type: "email" });
     btn.disabled = false; btn.textContent = "Sign in";
     if (error) { log("warn", "team.login.fail", error.message); $("code").value = ""; return say("That code didn't work. It may have expired. Send a new one.", true); }
-    say(""); log("ok", "team.login.done", "Signed in"); boot();
+    say(""); log("ok", "team.login.done", "Signed in with code"); boot();
   });
-  $("code-back").addEventListener("click", () => { say(""); $("login-code").hidden = true; $("login-email").hidden = false; $("email").focus(); });
+  $("code-back").addEventListener("click", () => { say(""); showStep("login-email"); $("email2").focus(); });
   $("code-resend").addEventListener("click", async () => {
     const r = await sendCode($("code-email").textContent);
     say(r.ok ? "New code sent." : r.message || "Couldn't send a code.", !r.ok);
+  });
+
+  // ---- Set or change password (after signing in) ----
+  function openPassSheet(first) {
+    $("pass-title").textContent = first ? "Set your password" : "Change your password";
+    $("pass-why").textContent = first
+      ? "Next time, sign in with your email and password. Your iPad or phone can save it and fill it with Face ID."
+      : "Pick a new password. Your device will offer to update the saved one.";
+    $("pass-later").textContent = first ? "Later" : "Cancel";
+    $("pass-user").value = app.me ? app.me.email : "";
+    $("new-password").value = ""; $("pass-msg").hidden = true;
+    $("pass-sheet").hidden = false;
+    setTimeout(() => $("new-password").focus(), 50);
+  }
+  $("set-pass-btn").addEventListener("click", () => { $("me-menu").hidden = true; openPassSheet(false); });
+  $("pass-later").addEventListener("click", () => { $("pass-sheet").hidden = true; log("info", "team.password.later", "Skipped"); });
+  $("pass-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pw = $("new-password").value;
+    const msg = $("pass-msg");
+    if (pw.length < 10) { msg.textContent = "Use at least 10 characters."; msg.hidden = false; return; }
+    const btn = $("pass-save"); btn.disabled = true; btn.textContent = "Saving…";
+    const { error } = await sb.auth.updateUser({ password: pw });
+    btn.disabled = false; btn.textContent = "Save password";
+    if (error) {
+      msg.textContent = /reauth|recent/i.test(error.message) ? "For safety, sign out and back in with a code, then set your password." : "Couldn't save: " + error.message;
+      msg.hidden = false; log("error", "team.password.fail", error.message); return;
+    }
+    await sb.rpc("mark_password_set");
+    if (app.me) app.me.has_password = true;
+    $("pass-sheet").hidden = true;
+    toast("Password saved. Use it next time you sign in.", "ok");
+    log("ok", "team.password.set", "Password set");
   });
 
   // ============================================================
@@ -104,7 +161,7 @@
   async function boot() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) return showLogin();
-    const { data: me, error } = await sb.from("team_members").select("id, full_name, role, email").eq("id", session.user.id).maybeSingle();
+    const { data: me, error } = await sb.from("team_members").select("id, full_name, role, email, has_password").eq("id", session.user.id).maybeSingle();
     if (error || !me) {
       await sb.auth.signOut(); showLogin(); say("This account isn't on the team. Ask an owner to add you.", true);
       log("warn", "team.login.denied", "Signed in but not on team"); return;
@@ -120,6 +177,7 @@
     const hash = location.hash.slice(1);
     if (hash && app.rows.some((r) => r.id === hash)) openRequest(hash);
     log("ok", "team.inbox.open", "Inbox loaded", { requests: app.rows.length, view: app.view });
+    if (!me.has_password) setTimeout(() => openPassSheet(true), 600);
   }
 
   // ---------- Account menu ----------
@@ -594,6 +652,7 @@
     if (e.key === "Escape") {
       if (!$("lightbox").hidden) { $("lightbox").hidden = true; return; }
       if (!$("keys").hidden) { $("keys").hidden = true; return; }
+      if (!$("pass-sheet").hidden) { $("pass-sheet").hidden = true; return; }
       if (!$("status-pop").hidden) { $("status-pop").hidden = true; return; }
       if (typing) { document.activeElement.blur(); return; }
       if (app.openId) closeDetail();

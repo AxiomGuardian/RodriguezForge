@@ -381,3 +381,36 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
   .stat__k { font-size: .56rem; letter-spacing: .08em; }
   .stat__v { font-size: 1.15rem; }
 }
+
+/* ---------- Password login ---------- */
+.pw { position: relative; }
+.pw .input { padding-right: 4.5rem; }
+.pw__toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); height: 34px; padding: 0 .7rem; font-family: var(--font-display); text-transform: uppercase; letter-spacing: .12em; font-size: .72rem; font-weight: 700; color: var(--blue-hover); }
+.pw__toggle:hover { color: var(--white); }
+.pw__hint { font-size: .8rem; color: var(--muted); margin-top: .4rem; }
+.login__row--center { justify-content: center; text-align: center; }
+.pass__row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .5rem; }
+#pass-sheet .keys__card { width: min(460px, 100%); gap: .35rem; }
+#pass-sheet h2 { font-size: 1.5rem; margin-bottom: .25rem; }
+
+/* ---------- Touch screens (iPad first): bigger targets, no hover-only controls ---------- */
+@media (hover: none) and (min-width: 761px) {
+  .qa__btn { height: 42px; min-width: 42px; font-size: .78rem; }
+  .qa__btn svg { width: 18px; height: 18px; }
+  .statusbar button { padding: .7rem 1rem; font-size: .82rem; }
+  .pipe { padding: .6rem .95rem; font-size: .88rem; }
+  .views__btn, .topbar__link, .me__btn { height: 42px; }
+  .me__btn { width: 42px; }
+  .client__actions .btn { padding: .8rem 1.2rem; font-size: .9rem; }
+  .card__face { padding: 1rem 1.15rem; }
+  .next-step { padding: .95rem 1.4rem; font-size: 1.02rem; }
+  .menu-pop button { padding: .9rem 1rem; }
+  .stat__v { font-size: 1.9rem; }
+}
+
+/* iPad portrait: keep the four numbers in one row */
+@media (min-width: 761px) {
+  .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .stat { border-bottom: 0 !important; border-right: 1px solid var(--steel) !important; }
+  .stat:last-child { border-right: 0 !important; }
+}
