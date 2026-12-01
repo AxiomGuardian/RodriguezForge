@@ -300,7 +300,7 @@
 }
 
 /* ---------- Town picker (our own dropdown, replaces the browser menu) ---------- */
-.est-pick__native { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0 !important; pointer-events: none !important; overflow: hidden; }
+.est-pick__native { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; border: 0 !important; margin: 0 !important; min-height: 0 !important; opacity: 0 !important; pointer-events: none !important; overflow: hidden; }
 .est-pick { position: relative; }
 .est-pick__btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: .75rem; text-align: left;
   background: var(--black); border: 1px solid rgba(255,255,255,.1); padding: .9rem 1rem; color: var(--muted); border-radius: var(--radius); cursor: pointer;

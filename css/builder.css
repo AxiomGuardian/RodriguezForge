@@ -265,3 +265,7 @@ body.bld-open { overflow: hidden; }
 .s-msghead .field-label { margin: 0 !important; }
 .sheet__body .ai-why { margin-bottom: .5rem; }
 @media (hover: none) { .tpl-ai { padding: .65rem .9rem; } }
+
+/* Our dropdowns inside RF Command */
+.rf-sel__btn.input { padding: .8rem .9rem; background: #0b0b0c; }
+.np .rf-sel__btn { min-height: 48px; }

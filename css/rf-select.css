@@ -1,0 +1,33 @@
+/* Rodriguez Forge: our own dropdowns (pairs with js/rf-select.js) */
+.rf-sel { position: relative; width: 100%; }
+.rf-sel__native { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; border: 0 !important; margin: 0 !important; min-height: 0 !important; opacity: 0 !important; pointer-events: none !important; overflow: hidden !important; left: 0; bottom: 0; }
+.rf-sel__btn {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: .75rem; text-align: left; cursor: pointer;
+  background: var(--black, #0a0a0a); border: 1px solid rgba(255,255,255,.1); padding: .9rem 1rem; color: var(--white, #fff);
+  border-radius: var(--radius, 2px); font: inherit; line-height: 1.3; -webkit-appearance: none; appearance: none;
+  background-image: none !important; transition: border-color .2s ease, box-shadow .2s ease;
+}
+.rf-sel.is-empty .rf-sel__btn { color: var(--muted, #8a8580); }
+.rf-sel__btn:hover { border-color: rgba(255,255,255,.22); }
+.rf-sel__btn:focus-visible, .rf-sel.is-open .rf-sel__btn { outline: none; border-color: var(--blue, #4169e1); box-shadow: 0 0 0 1px rgba(65,105,225,.35), 0 0 16px rgba(65,105,225,.15); }
+.rf-sel__btn:disabled { opacity: .6; cursor: default; }
+.rf-sel__val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rf-sel__btn svg { width: 16px; height: 16px; flex: none; color: var(--muted, #8a8580); transition: transform .2s ease, color .2s; }
+.rf-sel.is-open .rf-sel__btn svg { transform: rotate(180deg); color: var(--blue, #4169e1); }
+.rf-sel__list {
+  position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: .3rem 0; list-style: none;
+  background: #131315; border: 1px solid #3a3a3a; border-top: 2px solid var(--blue, #4169e1);
+  box-shadow: 0 24px 48px -14px rgba(0,0,0,.9); max-height: 300px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  animation: rfSelIn .15s ease;
+}
+.rf-sel.is-up .rf-sel__list { top: auto; bottom: calc(100% + 4px); border-top: 1px solid #3a3a3a; border-bottom: 2px solid var(--blue, #4169e1); }
+.rf-sel__list[hidden] { display: none; }
+@keyframes rfSelIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.rf-sel__list li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .8rem 1rem; cursor: pointer; color: #fff; font-weight: 500; font-size: .95rem; transition: background .12s; }
+.rf-sel__list li.is-ph { color: var(--muted, #8a8580); font-weight: 400; }
+.rf-sel__list li.is-off { opacity: .4; cursor: default; }
+.rf-sel__list li svg { width: 16px; height: 16px; color: var(--blue, #4169e1); flex: none; }
+.rf-sel__list li:hover, .rf-sel__list li.is-active { background: rgba(65,105,225,.14); box-shadow: inset 2px 0 0 var(--blue, #4169e1); }
+.rf-sel__list li.is-on { font-weight: 600; }
+@media (hover: none) { .rf-sel__list li { padding: .95rem 1rem; } }
+.field .rf-sel__btn { min-height: 3.5rem; }
