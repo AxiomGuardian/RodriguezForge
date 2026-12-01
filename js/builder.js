@@ -634,11 +634,23 @@
   }
   function preparedBy() { const m = S.me || {}; return [m.full_name, m.title, m.phone].filter(Boolean).join(", "); }
 
+  // Clean names instead of random codes: "Rodriguez-Forge-Estimate-EST-2026-0003-Jose.pdf"
+  function docName(kind, number) {
+    const who = String(S.req.full_name || "").trim().replace(/[^A-Za-z0-9 ]+/g, "").split(/\s+/).filter(Boolean).join("-");
+    return ["Rodriguez-Forge", kind, number || "Draft", who].filter(Boolean).join("-") + ".pdf";
+  }
+  function nameDoc(doc, kind, number) {
+    const title = `Rodriguez Forge ${kind} ${number || "Draft"}${S.req.full_name ? " for " + S.req.full_name : ""}`;
+    doc.setProperties({ title, subject: (S.est.title || "") + "", author: "Rodriguez Forge LLC", creator: "RF Command" });
+    try { doc.viewerPreferences({ DisplayDocTitle: true }); } catch (_) {}
+  }
+
   async function estimatePDF() {
     const jsPDF = await pdfLib();
     const doc = new jsPDF({ unit: "pt", format: "letter" });
     const r = S.req, e = S.est, t = totals(), now = new Date();
     const valid = new Date(now.getTime() + num(e.valid_days || 30) * 864e5);
+    nameDoc(doc, "Estimate", e.number);
     pdfHeader(doc, "ESTIMATE", e.number || "Draft", [dateLong(now), "Valid until " + dateLong(valid)]);
     let y = infoBlock(doc, 128,
       ["Prepared for", [[true, r.full_name], [false, r.address], [false, r.phone], [false, r.email]]],
@@ -670,6 +682,7 @@
     const doc = new jsPDF({ unit: "pt", format: "letter" });
     const r = S.req, e = S.est, t = totals(), issued = new Date(inv.issued_at || Date.now());
     const due = inv.due_at ? new Date(inv.due_at + "T12:00:00") : null;
+    nameDoc(doc, "Invoice", inv.number);
     pdfHeader(doc, "INVOICE", inv.number, ["Issued " + dateLong(issued) + " at " + timeShort(issued), due ? "Due " + dateLong(due) : "Due on receipt"]);
     let y = infoBlock(doc, 128,
       ["Bill to", [[true, r.full_name], [false, r.address], [false, r.phone], [false, r.email]]],
@@ -706,7 +719,7 @@
     try {
       await saveNow();
       const blob = await estimatePDF();
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(new File([blob], docName("Estimate", S.est.number), { type: "application/pdf" }));
       if (w) w.location = url; else location.href = url;
       log("info", "builder.preview", "Estimate PDF previewed", null, S.req.id);
     } catch (err) { if (w) w.close(); toast(err.message, "error"); }
@@ -835,7 +848,7 @@
       const files = [];
       if (wantEst) {
         btn.lastChild.textContent = "Building estimate";
-        const path = `${S.req.id}/${S.est.number}.pdf`;
+        const path = `${S.req.id}/${docName("Estimate", S.est.number)}`;
         await upload(path, await estimatePDF());
         await sb.from("estimates").update({ pdf_path: path }).eq("id", S.est.id);
         files.push(path);
@@ -853,7 +866,7 @@
           inv = { id: data.id, number: data.number, issued_at: data.issued_at, amount, kind, due_at: dueStr, prior: S.sendPrior };
           S.pendingInv = inv;
         }
-        const path = `${S.req.id}/${inv.number}.pdf`;
+        const path = `${S.req.id}/${docName("Invoice", inv.number)}`;
         await upload(path, await invoicePDF(inv));
         await sb.from("invoices").update({ pdf_path: path }).eq("id", inv.id);
         files.push(path);
