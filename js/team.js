@@ -201,7 +201,8 @@
     subscribe();
     if (isPhone() && !store.get("rf-swipe-tip")) { $("swipe-tip").hidden = false; store.set("rf-swipe-tip", "1"); }
     const hash = location.hash.slice(1);
-    if (hash && app.rows.some((r) => r.id === hash)) openRequest(hash);
+    if (hash === "review") { app.filter = "review"; renderPipeline(); renderList(); const rv = app.rows.filter((r) => r.review_estimate_id); if (rv.length === 1) openRequest(rv[0].id); }
+    else if (hash && app.rows.some((r) => r.id === hash)) openRequest(hash);
     log("ok", "team.inbox.open", "Inbox loaded", { requests: app.rows.length, view: app.view });
     if (!me.has_password) setTimeout(() => openPassSheet(true), 600);
   }
@@ -414,6 +415,14 @@
         }
         if (app.openId && p.new && p.new.id === app.openId) renderDetailHeader();
       })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "estimates" }, async (p) => {
+        if (p.new && p.new.status === "review" && (!p.old || p.old.status !== "review")) {
+          await loadRows();
+          const r = app.rows.find((x) => x.id === p.new.request_id);
+          toast(`Estimate to review${r ? ": " + r.full_name : ""}`, "ok");
+          if (r) flash(r.id);
+        }
+      })
       .subscribe((status) => $("live").classList.toggle("is-on", status === "SUBSCRIBED"));
   }
   function flash(id) { requestAnimationFrame(() => document.querySelectorAll(`[data-id="${id}"]`).forEach((el) => { el.classList.add("is-flash"); setTimeout(() => el.classList.remove("is-flash"), 1600); })); }
@@ -461,8 +470,9 @@
   function filtered() {
     const q = app.search.toLowerCase();
     return app.rows.filter((r) => {
-      if (app.filter === "open" && !OPEN.includes(r.status)) return false;
-      if (app.filter !== "open" && app.filter !== "all" && r.status !== app.filter) return false;
+      if (app.filter === "review") { if (!r.review_estimate_id) return false; }
+      else if (app.filter === "open" && !OPEN.includes(r.status)) return false;
+      else if (app.filter !== "open" && app.filter !== "all" && r.status !== app.filter) return false;
       if (!q) return true;
       return hay(r).includes(q);
     });
@@ -475,11 +485,12 @@
 
   function renderPipeline() {
     const count = (s) => app.rows.filter((r) => r.status === s).length;
-    const items = [["open", "Open", app.rows.filter((r) => OPEN.includes(r.status)).length, "var(--white)"],
+    const nReview = app.rows.filter((r) => r.review_estimate_id).length;
+    const items = [...(nReview || app.filter === "review" ? [["review", "To review", nReview, "var(--orange)"]] : []), ["open", "Open", app.rows.filter((r) => OPEN.includes(r.status)).length, "var(--white)"],
       ...STATUS.map(([k, l]) => [k, l, count(k), STATUS_COLOR[k]]), ["all", "All", app.rows.length, "var(--muted)"]];
     $("pipeline").innerHTML = items.map(([k, l, n, c]) => `<button type="button" class="pipe${app.filter === k ? " is-on" : ""}" data-f="${k}" style="--c:${c}"><i></i>${l}<b>${n}</b></button>`).join("");
     const cur = items.find((i) => i[0] === app.filter);
-    $("list-title").textContent = cur ? (cur[0] === "open" ? "Open requests" : cur[1]) : "Requests";
+    $("list-title").textContent = cur ? (cur[0] === "open" ? "Open requests" : cur[0] === "review" ? "Estimates waiting on you" : cur[1]) : "Requests";
   }
   $("pipeline").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; app.filter = b.dataset.f; app.cursor = -1; renderPipeline(); renderList(); });
   $("search").addEventListener("input", () => {
@@ -516,6 +527,7 @@
       <div class="card__face">
         <div class="card__top">${r.viewed_at ? "" : '<span class="card__dot" title="New"></span>'}<span class="card__job">${esc(r.job_name || "Request")}</span>${compact ? "" : `<span class="pill s-${r.status}">${esc(STATUS_LABEL[r.status] || r.status)}</span>`}<span class="card__when">${ago(r.created_at)}</span></div>
         <div class="card__name">${hl(r.full_name)}</div>
+        ${r.review_estimate_id ? `<div class="card__review">${icon("check")}<span><b>Review ${money(r.review_total)}</b>${r.review_by ? " from " + esc(String(r.review_by).split(" ")[0]) : ""}${r.review_at ? " · " + ago(r.review_at) : ""}</span></div>` : ""}
         <div class="card__meta">${hl(meta)}</div>
         ${r.message && !compact ? `<div class="card__msg">${hl(r.message)}</div>` : ""}
         ${quickActions(r)}
@@ -525,11 +537,13 @@
 
   function renderList() {
     const rows = filtered();
+    const nReview = app.rows.filter((r) => r.review_estimate_id).length;
+    const banner = nReview && app.filter !== "review" ? `<button type="button" class="review-banner" data-review-all>${icon("check")}<span><b>${nReview} estimate${nReview === 1 ? "" : "s"} waiting on you.</b> Sent from the field. Check and send.</span>${icon("arrow")}</button>` : "";
     if (!rows.length) {
-      $("list").innerHTML = `<div class="list__empty">${app.rows.length ? "Nothing here." : "No requests yet. When someone sends one from the estimate page, it shows up here."}</div>`;
+      $("list").innerHTML = banner + `<div class="list__empty">${app.filter === "review" ? "Nothing waiting on you. Estimates Albert sends from the field show up here." : app.rows.length ? "Nothing here." : "No requests yet. When someone sends one from the estimate page, it shows up here."}</div>`;
       return;
     }
-    $("list").innerHTML = rows.map((r, i) => cardHTML(r, i)).join("");
+    $("list").innerHTML = banner + rows.map((r, i) => cardHTML(r, i)).join("");
     if (app.cursor >= 0) markCursor();
   }
 
@@ -983,7 +997,7 @@
       sb.from("invoices").select("id, number, kind, amount, status, issued_at, due_at, paid_at, pdf_path").eq("request_id", r.id).order("issued_at", { ascending: false }),
     ]);
     if (app.openId !== r.id || !$("docs")) return;
-    const ES = { draft: "Draft", confirmed: "Ready", sent: "Sent", accepted: "Accepted", declined: "Declined" };
+    const ES = { draft: "Draft", review: "Waiting on your review", confirmed: "Approved", sent: "Sent", accepted: "Accepted", declined: "Declined" };
     const IS = { draft: "Not sent", sent: "Sent", paid: "Paid", void: "Void" };
     const IK = { deposit: "Deposit", progress: "Progress", final: "Final", full: "Full" };
     const e1 = (es.data || []).map((x) => `<div class="doc" data-est="${x.id}"><span class="doc__ic">${icon("doc")}</span><div><b>${esc(x.number || "Estimate")}</b><span>${money(x.total)} · ${esc(ES[x.status] || x.status)}${x.sent_at ? " " + esc(stamp(x.sent_at)) : ""}</span></div>
@@ -1008,7 +1022,9 @@
     if (!window.RFBuilder) return toast("Estimate Builder didn't load. Refresh the page.", "error");
     window.RFBuilder.open({ request: r, estimateId, me: app.me, onChange: () => { if (app.openId === r.id) { loadDocs(r); loadThread(r); loadTimeline(r); } loadRows(); } });
   }
-  window.RFTeam = { toast, esc, icon, stamp, log };
+  window.RFTeam = { toast, esc, icon, stamp, log, openRequest: (id) => openRequest(id), reload: () => loadRows(), me: () => app.me };
+  // Review banner on the list
+  $("list").addEventListener("click", (e) => { if (e.target.closest("[data-review-all]")) { app.filter = "review"; app.cursor = -1; renderPipeline(); renderList(); } }, true);
 
   // ---------- New project (added by the team, no website emails) ----------
   let npLists = false;

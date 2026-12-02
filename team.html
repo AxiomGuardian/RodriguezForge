@@ -14,8 +14,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="css/team.css?v=20261130a" />
-    <link rel="stylesheet" href="css/builder.css?v=20261130a" />
+    <link rel="stylesheet" href="css/team.css?v=20261202a" />
+    <link rel="stylesheet" href="css/builder.css?v=20261202a" />
     <link rel="stylesheet" href="css/rf-select.css?v=20261130c" />
   </head>
   <body>
@@ -91,6 +91,8 @@
           <button type="button" class="views__btn" data-view="board" role="tab" aria-selected="false" title="Board (B)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="5" height="18"/><rect x="10" y="3" width="5" height="12"/><rect x="17" y="3" width="4" height="15"/></svg><span>Board</span></button>
         </div>
+        <button type="button" class="topbar__link topbar__leads" id="open-leads" title="Lead Finder: new permits near Eloy">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v6M8 11h6"/></svg><span>Leads</span><i class="topbar__badge" id="leads-count" hidden></i></button>
         <button type="button" class="topbar__link topbar__new" id="new-project" title="Add a project yourself (phone call, referral, walk-in)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>New project</span></button>
         <a class="topbar__link" href="index.html" title="Back to the website">
@@ -280,8 +282,9 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
     <script src="js/rf-log.js?v=20261130a"></script>
     <script src="js/rf-select.js?v=20261130c"></script>
-    <script src="js/team.js?v=20261130a"></script>
-    <script src="js/builder.js?v=20261201a"></script>
+    <script src="js/team.js?v=20261202a"></script>
+    <script src="js/builder.js?v=20261202a"></script>
     <script src="js/dictate.js?v=20261130a"></script>
+    <script src="js/leads.js?v=20261202a"></script>
   </body>
 </html>

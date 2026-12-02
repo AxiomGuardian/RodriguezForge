@@ -1,7 +1,8 @@
 /* ============================================================
    RF Command: Estimate Builder
-   Walk the job room by room. Measurements turn into materials and labor,
-   then one tap builds a branded PDF estimate and invoice and emails both.
+   Talk it through and AI builds it by phase, or walk it room by room.
+   Field estimates from Albert land here for review before they go out.
+   One tap builds a branded PDF estimate and invoice and emails both.
    ============================================================ */
 (function () {
   const { sb, log, SUPABASE_URL, SUPABASE_KEY } = window.RF || {};
@@ -136,6 +137,8 @@
       };
       S.est.rooms.forEach((rm) => { rm.work = rm.work || []; rm.manual = rm.manual || []; });
       S.items = items;
+      S.reviewBy = null;
+      if (est && est.submitted_by) { const { data: tm } = await sb.from("team_members").select("full_name").eq("id", est.submitted_by).maybeSingle(); S.reviewBy = tm ? String(tm.full_name || "").split(" ")[0] : null; }
       render();
       log("info", "builder.open", est ? "Estimate opened" : "New estimate started", { number: S.est.number }, request.id);
     } catch (err) {
@@ -194,11 +197,17 @@
 
   function render() {
     const r = S.req, e = S.est;
-    $("bld-title").innerHTML = `<span class="eyebrow">${esc(e.number || "New estimate")} · ${esc({ draft: "Draft", sent: "Sent", accepted: "Accepted", declined: "Declined", confirmed: "Ready" }[e.status] || e.status)}</span>
+    $("bld-title").innerHTML = `<span class="eyebrow">${esc(e.number || "New estimate")} · ${esc({ draft: "Draft", review: "Waiting on your review", sent: "Sent", accepted: "Accepted", declined: "Declined", confirmed: "Approved" }[e.status] || e.status)}</span>
       <h1>${esc(r.full_name || "Client")}</h1>`;
     const sent = e.status === "sent";
+    const phases = e.rooms.some((rm) => rm.kind === "phase");
     $("bld-main").innerHTML = `
       ${sent ? `<div class="bld-note">This estimate was already sent. Changes save to it. Tap Send again to share the update.</div>` : ""}
+      ${reviewHTML()}
+      <div class="bld-card talk">
+        <button type="button" class="talk__btn" data-act="talk"><span class="talk__mic">${MIC}</span><span><b>${e.transcript ? "Talk it through again" : "Talk it through"}</b><i>Say the job like you'd explain it to Albert. AI builds the phases, lines, notes and price.</i></span></button>
+        ${e.transcript ? `<details class="talk__said"><summary>What was said</summary><p>${esc(e.transcript)}</p></details>` : ""}
+      </div>
       <div class="bld-card">
         <span class="label">Scope</span>
         <div class="ttl">
@@ -208,8 +217,8 @@
         </div>
         <textarea class="input" data-f="scope_summary" data-dictate="scope" rows="4" placeholder="What's included. Example: Remove carpet in 3 bedrooms, install LVP, new baseboard, paint walls and ceilings." aria-label="Scope summary">${esc(e.scope_summary || "")}</textarea>
       </div>
-      <div id="bld-rooms">${e.rooms.map(roomHTML).join("")}</div>
-      <button type="button" class="bld-add-room" data-act="add-room">${icon("plus")}Add room or area</button>
+      <div id="bld-rooms">${e.rooms.map(groupHTML).join("")}</div>
+      <button type="button" class="bld-add-room" data-act="add-room">${icon("plus")}${phases ? "Add phase" : "Add room or area"}</button>
       <div class="bld-card" data-room-wrap="">
         <div class="room__head"><span class="label">Whole job</span><span class="muted room__hint">Dumpster, permits, fixtures, anything not tied to one room</span></div>
         <div class="lines" data-lines="">${linesHTML(null)}</div>
@@ -221,6 +230,49 @@
       </div>`;
     renderSide();
     paintSave();
+  }
+
+  const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg>';
+  const groupHTML = (rm) => (rm.kind === "phase" ? phaseHTML(rm) : roomHTML(rm));
+  function phaseSums(id) {
+    const m = 1 + num(S.est.markup_pct) / 100;
+    let mat = 0, lab = 0;
+    S.items.filter((it) => it.room === id).forEach((it) => { const c = lineCost(it) * m; if (it.kind === "labor") lab += c; else mat += c; });
+    return { mat, lab };
+  }
+  function phaseSumHTML(id) {
+    const t = phaseSums(id), all = t.mat + t.lab || 1;
+    return `<span class="phase__bar"><i style="width:${(t.mat / all) * 100}%"></i><b style="width:${(t.lab / all) * 100}%"></b></span>
+      <span class="phase__nums"><span><i class="dot dot--m"></i>Materials <b>${usd0(t.mat)}</b></span><span><i class="dot dot--l"></i>Labor <b>${usd0(t.lab)}</b></span><span>Total <b>${usd0(t.mat + t.lab)}</b></span></span>`;
+  }
+  function phaseHTML(rm) {
+    return `<div class="bld-card room phase" data-room-wrap="${rm.id}">
+      <div class="room__head">
+        <input class="input room__name" data-rf="name" value="${esc(rm.name)}" aria-label="Phase name" maxlength="60" />
+        <button type="button" class="room__x" data-act="del-room" data-room="${rm.id}" aria-label="Remove phase">×</button>
+      </div>
+      <div class="phase__sum" data-psum="${rm.id}">${phaseSumHTML(rm.id)}</div>
+      <div class="lines" data-lines="${rm.id}">${linesHTML(rm.id)}</div>
+      <button type="button" class="bld-add-line" data-act="add-line" data-room="${rm.id}">${icon("plus")}Add item</button>
+    </div>`;
+  }
+  function paintPhaseSums() { document.querySelectorAll("[data-psum]").forEach((el) => { el.innerHTML = phaseSumHTML(el.dataset.psum); }); }
+  function reviewHTML() {
+    const e = S.est; if (e.status !== "review" && !(e.source === "field" && e.status === "draft")) return "";
+    const x = (e.measurements && !Array.isArray(e.measurements)) ? e.measurements : {};
+    const who = S.reviewBy || "Albert";
+    const when = e.submitted_at ? new Date(e.submitted_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    const qs = (x.questions || []).filter(Boolean), ck = (x.ai_prices || []).filter(Boolean);
+    return `<div class="bld-card review">
+      <div class="review__top"><span class="review__ic">${icon("check")}</span><div>
+        <b>${e.status === "review" ? `${esc(who)} sent this from the field${when ? " · " + esc(when) : ""}` : "Built in the field, not sent to you yet"}</b>
+        <span>${e.ballpark_low ? `Ballpark shown on site: ${usd0(e.ballpark_low)} to ${usd0(e.ballpark_high)}. ` : ""}Check it, change anything, then Send it to the client.</span></div>
+        ${e.status === "review" ? `<button type="button" class="btn btn-ghost btn-sm" data-act="approve">${icon("check")}<span>Looks good</span></button>` : ""}
+      </div>
+      ${e.review_note ? `<p class="review__note">"${esc(e.review_note)}"</p>` : ""}
+      ${ck.length ? `<p class="review__list"><b>AI guessed these prices, check them:</b> ${ck.map(esc).join(", ")}</p>` : ""}
+      ${qs.length ? `<p class="review__list"><b>Confirm with the client:</b> ${qs.map(esc).join(" · ")}</p>` : ""}
+    </div>`;
   }
 
   function roomHTML(rm) {
@@ -289,6 +341,7 @@
       const el = document.querySelector(`#bld-side [data-k="${k}"]`); if (el) el.textContent = usd(v);
     });
     const p = document.querySelector('#bld-side [data-k="profit"]'); if (p) p.className = t.profit < 0 ? "is-neg" : "is-pos";
+    paintPhaseSums();
   }
   function rerenderLines(roomId) {
     const box = document.querySelector(`[data-lines="${roomId || ""}"]`);
@@ -297,7 +350,7 @@
   function rerenderRoom(roomId) {
     const rm = S.est.rooms.find((x) => x.id === roomId);
     const el = document.querySelector(`[data-room-wrap="${roomId}"]`);
-    if (rm && el) { const tmp = document.createElement("div"); tmp.innerHTML = roomHTML(rm); el.replaceWith(tmp.firstElementChild); }
+    if (rm && el) { const tmp = document.createElement("div"); tmp.innerHTML = groupHTML(rm); el.replaceWith(tmp.firstElementChild); }
   }
 
   // ============================================================
@@ -367,10 +420,13 @@
       i.focus(); i.setSelectionRange(i.value.length, i.value.length); return;
     }
     if (act === "save-draft") { S.dirty = true; return saveNow().then((ok) => ok !== false && toast(`Draft saved as ${S.est.number}. Find it on the request any time.`, "ok")); }
+    if (act === "talk") return openTalk();
+    if (act === "approve") return approve(b);
     if (act === "add-room") {
-      const rm = { id: uid(), name: "Room " + (S.est.rooms.length + 1), l: "", w: "", h: "8", doors: "", windows: "", outlets: "", work: [], manual: [] };
+      const ph = S.est.rooms.some((x) => x.kind === "phase");
+      const rm = ph ? { id: uid(), name: "New phase", kind: "phase", work: [], manual: [] } : { id: uid(), name: "Room " + (S.est.rooms.length + 1), l: "", w: "", h: "8", doors: "", windows: "", outlets: "", work: [], manual: [] };
       S.est.rooms.push(rm);
-      const tmp = document.createElement("div"); tmp.innerHTML = roomHTML(rm);
+      const tmp = document.createElement("div"); tmp.innerHTML = groupHTML(rm);
       $("bld-rooms").appendChild(tmp.firstElementChild);
       const n = document.querySelector(`[data-room-wrap="${rm.id}"] .room__name`); n.focus(); n.select();
       n.closest(".room").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -419,6 +475,66 @@
     m.hidden = false;
   }
   document.addEventListener("click", (e) => { const m = $("ttl-menu"); if (m && !m.hidden && !e.target.closest(".ttl")) m.hidden = true; });
+
+  // ---------- Talk it through: AI builds the estimate ----------
+  function openTalk() {
+    const e = S.est, sh = $("bld-sheet");
+    const has = S.items.length > 0;
+    const JT = [["", "Let AI decide"], ["repair", "Repair"], ["remodel", "Remodel"], ["addition", "Addition"], ["new_construction", "New build"]];
+    const cur = S.req.job_type || "";
+    sh.innerHTML = `<div class="sheet__head"><h2>Talk it through</h2><button type="button" class="pick__x" data-close aria-label="Close">×</button></div>
+      <div class="sheet__body">
+        <p class="muted" style="font-size:.9rem">Tap the mic and say the job. Size, what's included, what's not, what the client wants. AI builds the phases with materials and labor, the notes and the price.</p>
+        <span class="field-label">The job</span>
+        <textarea class="input" id="t-text" data-dictate="scope" rows="7" placeholder="Example: 800 square foot addition on the back, slab, one bedroom and a full bath, roof matches the house, they want nice tile. They already have a mini split.">${esc(e.transcript || "")}</textarea>
+        <span class="field-label">Type of job</span>
+        <div class="seg seg--wrap" id="t-type">${JT.map(([k, l]) => `<button type="button" data-k="${k}" class="${k === cur ? "is-on" : ""}">${l}</button>`).join("")}</div>
+        <div class="sheet__two" style="margin-top:.2rem"><label><span class="field-label">Size (sq ft, if you know it)</span><input class="input num" inputmode="numeric" id="t-size" value="${esc(S.req.size_value || "")}" placeholder="800" /></label><span></span></div>
+        ${has ? `<p class="bld-note" style="margin-top:1rem">This replaces the lines on this estimate with a fresh build.</p>` : ""}
+        <p class="login__msg is-error" id="t-err" hidden></p>
+      </div>
+      <div class="sheet__foot"><button type="button" class="link" data-close>Cancel</button><button type="button" class="btn btn-primary" id="t-go">${icon("spark")}<span>Build it</span></button></div>`;
+    if (!sh.querySelector("#t-type .is-on")) sh.querySelector("#t-type button").classList.add("is-on");
+    $("bld-sheet-scrim").hidden = false; sh.hidden = false; requestAnimationFrame(() => sh.classList.add("is-open"));
+    sh.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeSheet));
+    sh.querySelector("#t-type").addEventListener("click", (ev) => { const b = ev.target.closest("[data-k]"); if (!b) return; sh.querySelectorAll("#t-type button").forEach((x) => x.classList.toggle("is-on", x === b)); });
+    $("t-go").addEventListener("click", buildFromTalk);
+    setTimeout(() => $("t-text").focus(), 60);
+  }
+  async function buildFromTalk() {
+    const btn = $("t-go"), err = $("t-err");
+    const transcript = $("t-text").value.trim();
+    const fail = (m) => { err.textContent = m; err.hidden = false; btn.disabled = false; btn.lastChild.textContent = "Build it"; };
+    err.hidden = true;
+    if (transcript.length < 8) return fail("Say or type the job first.");
+    btn.disabled = true; btn.lastChild.textContent = "Building";
+    try {
+      if (S.dirty) await saveNow();
+      const { data: { session } } = await sb.auth.getSession();
+      const reuse = S.saved && ["draft", "review", "confirmed"].includes(S.est.status);
+      const res = await fetch(SUPABASE_URL + "/functions/v1/field-estimate", {
+        method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY, Authorization: "Bearer " + (session ? session.access_token : "") },
+        body: JSON.stringify({ action: "build", request_id: S.req.id, estimate_id: reuse ? S.est.id : null, transcript, job_type: (document.querySelector("#t-type .is-on") || {}).dataset?.k || null, size_sqft: num($("t-size").value) || null }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || "Couldn't build (" + res.status + ")");
+      closeSheet();
+      log("ok", "builder.talk", "Estimate built from talk", { number: j.number, total: j.total, mode: j.mode }, S.req.id);
+      toast(`Built ${j.number}: ${usd0(j.total)}. Check it over.`, "ok");
+      S.dirty = false;
+      await open({ request: S.req, estimateId: j.estimate_id, me: S.me, onChange: S.onChange });
+    } catch (e2) { log("error", "builder.talk", e2.message, null, S.req.id); fail(e2.message); }
+  }
+  async function approve(b) {
+    b.disabled = true;
+    await saveNow();
+    const { error } = await sb.rpc("review_estimate", { p_estimate: S.est.id, p_action: "approve", p_note: null });
+    if (error) { b.disabled = false; return toast("Couldn't approve: " + error.message, "error"); }
+    S.est.status = "confirmed"; render();
+    toast("Approved. Tap Send when you're ready to email it.", "ok");
+    log("ok", "builder.approve", "Field estimate approved", { number: S.est.number }, S.req.id);
+    if (S.onChange) S.onChange();
+  }
 
   // ---------- Price book picker ----------
   function openPick(roomId, anchor) {
@@ -474,6 +590,7 @@
     const t = totals(), e = S.est;
     return {
       id: e.id, request_id: S.req.id, title: e.title, scope_summary: e.scope_summary, notes: e.notes, rooms: e.rooms,
+      mode: e.rooms.some((rm) => rm.kind === "phase") ? "phases" : (e.mode === "repair" ? "repair" : "rooms"),
       markup_pct: num(e.markup_pct), tax_pct: num(e.tax_pct), deposit_pct: num(e.deposit_pct), discount: num(e.discount),
       permit_cost: num(e.permit_cost), travel_cost: num(e.travel_cost), valid_days: Math.max(1, Math.round(num(e.valid_days) || 30)),
       materials_total: t.mat, labor_total: t.lab, subtotal: t.subtotal, total: t.total,
