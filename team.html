@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="css/team.css?v=20261202a" />
-    <link rel="stylesheet" href="css/builder.css?v=20261202a" />
+    <link rel="stylesheet" href="css/builder.css?v=20261202b" />
     <link rel="stylesheet" href="css/rf-select.css?v=20261130c" />
   </head>
   <body>
@@ -93,6 +93,12 @@
         </div>
         <button type="button" class="topbar__link topbar__leads" id="open-leads" title="Lead Finder: new permits near Eloy">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v6M8 11h6"/></svg><span>Leads</span><i class="topbar__badge" id="leads-count" hidden></i></button>
+        <button type="button" class="topbar__link topbar__leads" id="open-receipts" title="Receipts: scan a stack, file to jobs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span>Receipts</span><i class="topbar__badge" id="rc-count" hidden></i></button>
+        <button type="button" class="topbar__link topbar__leads" id="open-prices" title="Price Book">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg><span>Prices</span></button>
+        <button type="button" class="topbar__link topbar__leads" id="open-pings" title="Pings from the field">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span>Pings</span><i class="topbar__badge" id="pg-count" hidden></i></button>
         <button type="button" class="topbar__link topbar__new" id="new-project" title="Add a project yourself (phone call, referral, walk-in)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>New project</span></button>
         <a class="topbar__link" href="index.html" title="Back to the website">
@@ -286,5 +292,6 @@
     <script src="js/builder.js?v=20261202a"></script>
     <script src="js/dictate.js?v=20261130a"></script>
     <script src="js/leads.js?v=20261202a"></script>
+    <script src="js/books.js?v=20261202b"></script>
   </body>
 </html>
